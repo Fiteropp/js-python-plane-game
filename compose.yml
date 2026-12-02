@@ -10,6 +10,7 @@ services:
       - "${DB_HOST_PORT:-3307}:3306" # 3307 so it does not conflict with local dbs
     volumes:
       - mariadb_data:/var/lib/mysql
+      - ./backend/db:/docker-entrypoint-initdb.d
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       start_period: 10s
@@ -33,20 +34,6 @@ services:
       # Live-reloads local edits without rebuilding the image
       - ./backend:/app/backend
       - ./frontend:/app/frontend
-    depends_on:
-      flyway:
-        condition: service_completed_successfully
-
-  flyway:
-    image: redgate/flyway:latest
-    command: -workingDirectory=project migrate
-    volumes:
-      - ./flyway:/flyway/project
-      - ./backend/db:/flyway/project/migrations
-    environment:
-      FLYWAY_URL: jdbc:mariadb://db:3306/${DB_NAME:-myapp}
-      FLYWAY_USER: ${DB_USER:-dev}
-      FLYWAY_PASSWORD: ${DB_PASSWORD:-devpassword}
     depends_on:
       db:
         condition: service_healthy

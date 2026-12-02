@@ -2,3 +2,5 @@
 locations = ["filesystem:migrations"]
 baselineOnMigrate = true
 baselineVersion = "0"
+sqlMigrationPrefix = ""
+sqlMigrationSeparator = "_"

@@ -1,0 +1,4 @@
+[flyway]
+locations = ["filesystem:migrations"]
+baselineOnMigrate = true
+baselineVersion = "0"

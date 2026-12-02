@@ -35,6 +35,19 @@ services:
       - ./backend:/app/backend
       - ./frontend:/app/frontend
     depends_on:
+      flyway:
+        condition: service_completed_successfully
+
+  flyway:
+    image: redgate/flyway:latest
+    command: -workingDirectory=project migrate
+    volumes:
+      - ./flyway:/flyway/project
+    environment:
+      FLYWAY_URL: jdbc:mariadb://db:3306/${DB_NAME:-myapp}
+      FLYWAY_USER: ${DB_USER:-dev}
+      FLYWAY_PASSWORD: ${DB_PASSWORD:-devpassword}
+    depends_on:
       db:
         condition: service_healthy
 

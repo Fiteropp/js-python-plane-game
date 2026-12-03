@@ -1,7 +1,10 @@
+from datetime import datetime, timedelta
+
 import pymysql
+
 from extensions import get_db
 from flask import Blueprint, request
-from utils.account_keygen import generate_and_hash_key
+from utils.account_keygen import generate_and_hash_key, verify_key
 
 account_bp = Blueprint("account", __name__)
 
@@ -56,5 +59,67 @@ def register_username():
         return {"username": username, "plain_key": plain_key}, 201
     except pymysql.err.IntegrityError:
         return {"error": "username already taken"}, 409
+    except pymysql.MySQLError:
+        return {"error": "database error"}, 500
+
+
+MAX_FAILED_LOGINS = 5
+LOCKOUT_MINUTES = 15
+
+
+@account_bp.post("/recover")
+def recover():
+    data = request.get_json(silent=True) or {}
+    username = data.get("username")
+    recovery_key = data.get("recovery_key")
+
+    if not isinstance(username, str) or not username.strip():
+        return {"error": "username is required"}, 400
+    if not isinstance(recovery_key, str) or not recovery_key.strip():
+        return {"error": "recovery_key is required"}, 400
+
+    username = username.strip()
+    recovery_key = recovery_key.strip()
+
+    try:
+        db = get_db()
+        with db.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, secret_key_hash, is_active, failed_login_count, locked_until "
+                "FROM player_account WHERE username = %s",
+                (username,),
+            )
+            account = cursor.fetchone()
+
+            if account is None:
+                return {"error": "invalid credentials"}, 401
+
+            if not account["is_active"]:
+                return {"error": "account disabled"}, 403
+
+            locked_until = account["locked_until"]
+            if locked_until is not None and locked_until > datetime.now():
+                return {"error": "account locked"}, 423
+
+            if not verify_key(recovery_key, account["secret_key_hash"]):
+                new_count = account["failed_login_count"] + 1
+                locked = None
+                if new_count >= MAX_FAILED_LOGINS:
+                    locked = datetime.now() + timedelta(minutes=LOCKOUT_MINUTES)
+                cursor.execute(
+                    "UPDATE player_account SET failed_login_count = %s, locked_until = %s "
+                    "WHERE id = %s",
+                    (new_count, locked, account["id"]),
+                )
+                db.commit()
+                return {"error": "invalid credentials"}, 401
+
+            cursor.execute(
+                "UPDATE player_account SET failed_login_count = 0, locked_until = NULL, "
+                "last_login_at = %s WHERE id = %s",
+                (datetime.now(), account["id"]),
+            )
+        db.commit()
+        return {"username": username, "status": "recovered"}, 200
     except pymysql.MySQLError:
         return {"error": "database error"}, 500

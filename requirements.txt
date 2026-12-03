@@ -18,7 +18,7 @@ markupsafe==3.0.4
     #   jinja2
     #   werkzeug
 pymysql==1.2.4
-    # via js-python-plane-game
+    # via js-python-plane-gamea
 python-dotenv==1.2.4
     # via js-python-plane-game
 werkzeug==3.1.9

@@ -1,22 +1,4 @@
 
-# Implement reusable functions for calculating flight distance and fuel consumption according to the approved game rules. --done
-# Calculate the required amount of fuel before departure and validate whether the aircraft has enough fuel to complete the selected flight.
-
-# plane.fuel
-# plane.fuel_capacity
-
-# speed_kmh
-# fuel_burn_per_km
-# total_distance_km
-# condition_pct
-
-# a = sin²((lat2-lat1)/2) + cos(lat1)*cos(lat2)*sin²((lon2-lon1)/2)
-# d = round2(2 * 6371 * asin(sqrt(clamp(a, 0, 1))))
-
-# latin1_swedish_ci
-# latitude_deg
-# longitude_deg
-
 import math
 
 class Calculate_dist:

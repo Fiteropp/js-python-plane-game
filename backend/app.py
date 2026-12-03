@@ -1,68 +1,48 @@
 import os
 
-import pymysql
-from dotenv import load_dotenv
-from flask import Flask, jsonify, request
+from flask import Flask, request
 
+from config import Config
+from extensions import close_db, get_db
+from routes import account_bp, health_bp
 from flight_fuel_calc.flight_distance import Fuel_consumption
 
-load_dotenv()
 
-app = Flask(__name__, static_folder="../frontend", static_url_path="")
+def create_app():
+    app = Flask(__name__, static_folder="../frontend", static_url_path="")
+    app.config.from_object(Config)
 
-def get_db():
-    return pymysql.connect(
-        host=os.getenv("DB_HOST", "127.0.0.1"),
-        port=int(os.getenv("DB_PORT", 3306)),
-        user=os.getenv("DB_USER", "dev"),
-        password=os.getenv("DB_PASSWORD", "devpassword"),
-        database=os.getenv("DB_NAME", "myapp"),
-        cursorclass=pymysql.cursors.DictCursor,
-    )
+    app.register_blueprint(health_bp, url_prefix="/api")
+    app.register_blueprint(account_bp, url_prefix="/api/account")
 
-@app.get("/")
-def index():
-    return app.send_static_file("index.html")
+    app.teardown_appcontext(close_db)
 
-@app.get("/api/health")
-def health():
-    try:
-        conn = get_db()
-        with conn.cursor() as cur:
-            cur.execute("SELECT 1")
-        conn.close()
-        return jsonify({"status": "ok", "database": "connected"})
-    except Exception as e:
-        return jsonify({"status": "error", "detail": str(e)}), 503
+    @app.get("/")
+    def index():
+        return app.send_static_file("index.html")
 
-@app.get("/flight_distance/<departure_ident>/<destination_ident>")
-def calculate_flight(departure_ident, destination_ident):
-    try:
-        conn = get_db()
-        with conn.cursor() as cur:
-            cur.execute("SELECT ident, latitude_deg, longitude_deg " \
-            "FROM airport WHERE ident = %s",
-            (departure_ident,))
+    @app.get("/flight_distance/<departure_ident>/<destination_ident>")
+    def calculate_flight(departure_ident, destination_ident):
+        try:
+            conn = get_db()
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT ident, latitude_deg, longitude_deg FROM airport WHERE ident = %s",
+                    (departure_ident,),
+                )
+                departure = cur.fetchone()
 
-            departure = cur.fetchone()
+                cur.execute(
+                    "SELECT ident, latitude_deg, longitude_deg FROM airport WHERE ident = %s",
+                    (destination_ident,),
+                )
+                destination = cur.fetchone()
 
-            cur.execute("SELECT ident, latitude_deg, longitude_deg " \
-            "FROM airport WHERE ident = %s",
-            (destination_ident,))
+                if departure is None:
+                    return {"status": "error", "detail": "Departure airport not found."}, 404
 
-            destination = cur.fetchone()
-
-            if departure is None:
-                return jsonify({
-                    "status": "error",
-                    "detail": "Departure airport not found."
-                    }), 404
-
-            if destination is None:
-                return jsonify({
-                    "status": "error",
-                    "detail": "Destination airport not found."
-                }), 404
+                if destination is None:
+                    return {"status": "error", "detail": "Destination airport not found."}, 404
 
             plane_fuel = float(request.args["plane_fuel"])
             fuel_capacity = float(request.args["fuel_capacity"])
@@ -70,27 +50,26 @@ def calculate_flight(departure_ident, destination_ident):
             condition_pct = float(request.args["condition_pct"])
 
             flight = Fuel_consumption(
-            departure=departure,
-            destination=destination,
-            plane_fuel=plane_fuel,
-            fuel_capacity=fuel_capacity,
-            fuel_burn_per_km=fuel_burn_per_km,
-            condition_pct=condition_pct
-        )
+                departure=departure,
+                destination=destination,
+                plane_fuel=plane_fuel,
+                fuel_capacity=fuel_capacity,
+                fuel_burn_per_km=fuel_burn_per_km,
+                condition_pct=condition_pct,
+            )
 
-        res = flight.fuel()
+            res = flight.fuel()
 
-        return jsonify({
-            "status": "success",
-            "result": res
-        }), 200
+            return {"status": "success", "result": res}, 200
+        except (KeyError, ValueError, TypeError) as e:
+            return {"status": "error", "detail": f"Invalid or missing parameter: {str(e)}"}, 400
+        except Exception as e:
+            return {"status": "error", "detail": str(e)}, 504
 
-    except (KeyError, ValueError, TypeError) as e:
-        return jsonify({"status": "error", "detail": f"Invalid or missing parameter: {str(e)}"}), 400
+    return app
 
-    except Exception as e:
-        return jsonify({"status": "error", "detail": str(e)}), 504
+
+app = create_app()
 
 if __name__ == "__main__":
-    # host="0.0.0.0" is required so Flask is reachable outside the Docker container
     app.run(host="0.0.0.0", port=5000, debug=True)

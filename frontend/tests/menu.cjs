@@ -6,7 +6,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 (async () => {
   const root = path.resolve(__dirname, "..");
-  const files = new Set(["index.html", "styles.css", "world.svg", "app.js", "game-data.js"]);
+  const files = new Set(["index.html", "styles.css", "world.svg", "app.js", "game-data.js", "routes.js"]);
   const server = http.createServer(async (req, res) => {
     const name = req.url === "/" ? "index.html" : req.url.slice(1);
     if (!files.has(name)) return res.writeHead(404).end();
@@ -30,6 +30,19 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await click("new");
     await page.locator("#game").waitFor();
     assert.match(await page.locator("#event").innerText(), /Local save/);
+    assert(await page.locator("#fly").isDisabled());
+    assert.match(await page.locator("#restrictions").innerText(), /Warsaw.*Outside/);
+    await page.selectOption("#destination", "EETN");
+    assert.match(await page.locator("#route-details").innerText(), /Estimated fuel: .* L/);
+    await click("jobs");
+    await page.getByText("Deliveries · EFHK").waitFor();
+    await page.keyboard.press("Escape");
+    await click("market");
+    await page.getByText("Fuel trading · EFHK").waitFor();
+    await page.keyboard.press("Escape");
+    await click("fly");
+    assert.equal(await page.locator("#ident").innerText(), "EETN");
+    assert.equal(await page.locator("#fuel").innerText(), "84.92 / 200 L");
     await click("pause");
     await click("resume");
     assert(!await page.locator("#menu").isVisible());
@@ -46,7 +59,15 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
       assert.equal(route.request().method(), "POST");
       return route.fulfill({ status: 201, json: flight });
     });
+    await page.route("**/api/v1/games/*/routes", route => route.fulfill({ json: {
+      state_version: 2, routes: [
+        { destination_ident: "EETN", fuel_required: 15, distance_km: 101, blocked_by: [] },
+        { destination_ident: "EVRA", fuel_required: 70, distance_km: 600, blocked_by: ["AIRPORT_LOCKED"], locked_until_game_time: 120 }
+      ]
+    } }));
     await click("new"); await page.locator("#game").waitFor();
+    await page.getByText(/EVRA.*restricted until game minute 120.*only 64 L/).waitFor();
+    assert(await page.locator('option[value="EVRA"]').isDisabled());
     assert.equal(await page.locator("#fuel").innerText(), "64 / 200 L");
     await click("pause");
     await click("main-menu");

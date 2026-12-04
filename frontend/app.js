@@ -74,6 +74,7 @@ async function openFlight(action) {
       eventText = "Flight resumed";
     }
     updatePanel(saved.flight);
+    loadRoutes();
     if (saved.source === "local") eventText += " · Local save";
     display("event", eventText);
     showScreen("game");
@@ -98,7 +99,7 @@ byId("main-menu").onclick = () => {
   showScreen("home");
 };
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && !byId("game").hidden && !byId("menu").open) {
+  if (event.key === "Escape" && !byId("game").hidden && !byId("pause").disabled && !document.querySelector("dialog[open]")) {
     event.preventDefault();
     byId("menu").showModal();
   }

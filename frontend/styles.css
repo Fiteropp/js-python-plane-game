@@ -2,6 +2,13 @@
   font: 16px/1.45 "Segoe UI", Arial, sans-serif;
   color: #242431;
   background: #f6f5f3;
+  --accent-blue: #3688eb;
+  --accent-blue-hover: #2a6fd4;
+  --border-color: #deddda;
+  --card-bg: #ffffff;
+  --text-secondary: #6b6b6b;
+  --radius-md: 8px;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 * { box-sizing: border-box; }
 body, h1, h2, p { margin: 0; }
@@ -64,10 +71,116 @@ dialog button + button { margin-top: 10px; }
   .horizontal { flex-wrap: wrap; }
   .map { height: 52vh; }
 }
-
 .route-panel { margin: 14px; }
 .route-panel label { padding-bottom: 4px; }
 #destination { width: min(100%, 400px); padding: 8px; border: 1px solid #bbb; border-radius: 6px; background: white; font: inherit; }
 #route-details, #service-info { margin: 12px 0; }
 #restrictions { color: #66503a; padding-left: 20px; }
 .route-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Leaflet map container */
+.map-container {
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Map placeholder */
+.map-placeholder {
+  width: 100%;
+  height: 100%;
+  background: var(--bg-color);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  overflow: hidden;
+}
+
+/* Custom markers */
+.leaflet-marker-icon.airport-marker-custom,
+.leaflet-marker-icon.plane-marker-custom {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+.leaflet-marker-icon.airport-marker-custom svg,
+.leaflet-marker-icon.plane-marker-custom svg {
+  display: block;
+}
+.marker-cluster-custom {
+  background: transparent !important;
+  border: none !important;
+}
+.marker-cluster-custom > div {
+  border-radius: 50%;
+}
+.leaflet-popup-content-wrapper.custom-popup {
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  padding: 0;
+}
+.leaflet-popup-content.custom-popup {
+  margin: 8px 12px;
+  line-height: 1.5;
+}
+.leaflet-popup-tip {
+  background: white;
+}
+
+/* HUD right area */
+.hud-right {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.time-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: #f6f5f4;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.day-night-icon {
+  color: var(--accent-blue);
+}
+.speed-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  background: #f6f5f4;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  padding: 0.375rem 0.625rem;
+  font-size: 0.75rem;
+}
+.speed-label {
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+}
+#game-speed-display {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.game-name {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: #f6f5f4;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  padding: 0.375rem 0.75rem;
+}

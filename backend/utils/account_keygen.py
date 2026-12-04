@@ -28,6 +28,8 @@ def verify_key(key, hash):
         ph.verify(hash, key)
     except argon2.exceptions.VerifyMismatchError:
         return False
+    except argon2.exceptions.InvalidHashError:
+        return False
     return True
 
 

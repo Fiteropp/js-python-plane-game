@@ -7,6 +7,7 @@ import pymysql
 from extensions import get_db
 from flask import Blueprint, current_app, jsonify, request
 from services.actions import ActionError, action_request, previous_action, record_action, rollback_action
+from utils.account_keygen import verify_key
 
 games_bp = Blueprint("games", __name__)
 
@@ -32,12 +33,13 @@ STARTER_AIRCRAFT = {
 def _session_state(cursor, game_id):
     cursor.execute(
         """
-        SELECT g.id, g.name, g.location, a.name AS location_name,
-               g.money, g.reputation, g.status, g.state_version, g.game_time, p.name AS aircraft_name,
-               pm.code AS aircraft_model, p.fuel, p.fuel_capacity,
-               p.condition_pct AS aircraft_condition
+        SELECT g.id, g.name, g.location, g.money, g.reputation, g.status,
+               g.game_time, g.state_version,
+               p.name AS aircraft_name, pm.code AS aircraft_model,
+               p.fuel, p.fuel_capacity, p.condition_pct,
+               p.speed_kmh, p.fuel_burn_per_km,
+               pm.repair_cost_per_point
         FROM game AS g
-        JOIN airport AS a ON a.ident = g.location
         JOIN plane AS p ON p.game_id = g.id
         JOIN plane_model AS pm ON pm.id = p.model_id
         WHERE g.id = %s
@@ -51,7 +53,8 @@ def _session_state(cursor, game_id):
     cursor.execute(
         """
         SELECT id, origin_ident, destination_ident, status, reward_money,
-               reward_reputation, deadline_game_time
+               reward_reputation, deadline_game_time, penalty_applied,
+               accepted_at_game_time
         FROM delivery
         WHERE game_id = %s AND status = 'active'
         ORDER BY id DESC
@@ -61,38 +64,76 @@ def _session_state(cursor, game_id):
     )
     delivery = cursor.fetchone()
 
+    cursor.execute(
+        """
+        SELECT airport_ident, is_locked, locked_until_game_time,
+               unlock_at_visit_seq, lock_reason
+        FROM airport_access
+        WHERE game_id = %s
+        """,
+        (game_id,),
+    )
+    airport_access = cursor.fetchall()
+
+    cursor.execute(
+        """
+        SELECT fuel_buy_price, fuel_sell_price
+        FROM playable_airport
+        WHERE airport_ident = %s
+        """,
+        (game["location"],),
+    )
+    market = cursor.fetchone()
+
     return {
-        "id": game["id"],
+        "game_id": game["id"],
         "name": game["name"],
-        "location": {
-            "ident": game["location"],
-            "name": game["location_name"],
-        },
+        "state_version": game["state_version"],
+        "game_time": game["game_time"],
+        "location_ident": game["location"],
+        "status": game["status"],
+        "end_reason": None,
         "money": float(game["money"]),
+        "cumulative_income": 0.0,
         "reputation": game["reputation"],
-        "fuel": float(game["fuel"]),
-        "fuel_capacity": float(game["fuel_capacity"]),
-        "aircraft": {
-            "name": game["aircraft_name"],
-            "model": game["aircraft_model"],
+        "plane": {
+            "status": "active",
+            "fuel": float(game["fuel"]),
+            "fuel_capacity": float(game["fuel_capacity"]),
+            "condition_pct": float(game["condition_pct"]),
+            "speed_kmh": float(game["speed_kmh"]),
+            "fuel_burn_per_km": float(game["fuel_burn_per_km"]),
+            "repair_cost_per_point": float(game["repair_cost_per_point"]),
         },
-        "aircraft_condition": float(game["aircraft_condition"]),
+        "market": {
+            "buy_price": float(market["fuel_buy_price"]) if market else 0.0,
+            "sell_price": float(market["fuel_sell_price"]) if market else 0.0,
+        },
         "active_delivery": (
             {
-                "id": delivery["id"],
+                "id": str(delivery["id"]),
                 "origin": delivery["origin_ident"],
                 "destination": delivery["destination_ident"],
                 "status": delivery["status"],
                 "reward_money": float(delivery["reward_money"]),
                 "reward_reputation": delivery["reward_reputation"],
                 "deadline_game_time": delivery["deadline_game_time"],
+                "penalty_applied": bool(delivery["penalty_applied"]),
+                "accepted_at_game_time": delivery["accepted_at_game_time"],
             }
             if delivery
             else None
         ),
-        "status": game["status"],
-        "state_version": game["state_version"],
-        "game_time": game["game_time"],
+        "airport_access": [
+            {
+                "airport_ident": row["airport_ident"],
+                "is_locked": bool(row["is_locked"]),
+                "locked_until_game_time": row["locked_until_game_time"],
+                "unlock_at_visit_seq": row["unlock_at_visit_seq"],
+                "lock_reason": row["lock_reason"],
+            }
+            for row in airport_access
+        ],
     }
 
 
@@ -119,7 +160,6 @@ def _ensure_session_catalog(cursor):
             aircraft["fuel_burn_per_km"],
             aircraft["repair_cost_per_point"],
             aircraft["maintenance_interval"],
-            aircraft["upgrade_slots"],
         ),
     )
     cursor.execute(
@@ -271,6 +311,70 @@ def create_game():
         raise
 
 
+@games_bp.get("/games")
+def list_games():
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        return jsonify({"error": "UNAUTHENTICATED", "message": "Missing or invalid Authorization header"}), 401
+
+    player_key = auth_header[7:]
+    if not player_key:
+        return jsonify({"error": "UNAUTHENTICATED", "message": "Missing player key"}), 401
+
+    try:
+        conn = get_db()
+        with conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, secret_key_hash
+                FROM player_account
+                WHERE is_active = 1
+                """,
+            )
+            accounts = cursor.fetchall()
+
+        account_id = None
+        for acc in accounts:
+            if verify_key(player_key, acc["secret_key_hash"]):
+                account_id = acc["id"]
+                break
+
+        if not account_id:
+            return jsonify({"error": "UNAUTHENTICATED", "message": "Invalid player key"}), 401
+
+        with conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT g.id, g.name, g.location, g.money, g.reputation, g.status,
+                       g.game_time, g.state_version, g.updated_at
+                FROM game AS g
+                WHERE g.user_id = %s
+                ORDER BY g.updated_at DESC, g.id ASC
+                """,
+                (account_id,),
+            )
+            games = cursor.fetchall()
+
+        result = []
+        for row in games:
+            result.append({
+                "id": row["id"],
+                "name": row["name"],
+                "location_ident": row["location"],
+                "money": float(row["money"]),
+                "reputation": row["reputation"],
+                "status": row["status"],
+                "game_time": row["game_time"],
+                "state_version": row["state_version"],
+                "updated_at": row["updated_at"].isoformat() if row["updated_at"] else None
+            })
+
+        return jsonify(result)
+    except pymysql.MySQLError:
+        current_app.logger.exception("Failed to list games")
+        return jsonify({"error": "database error while listing games"}), 503
+
+
 @games_bp.get("/games/<game_id>")
 def get_game(game_id):
     try:
@@ -291,3 +395,40 @@ def get_game(game_id):
     except pymysql.MySQLError:
         current_app.logger.exception("Failed to retrieve game session %s", canonical_id)
         return jsonify({"error": "database error while retrieving game session"}), 503
+
+
+@games_bp.get("/airports")
+def get_airports():
+    try:
+        conn = get_db()
+        with conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT a.ident, a.name, a.latitude_deg, a.longitude_deg,
+                       pa.fuel_buy_price, pa.fuel_sell_price
+                FROM airport AS a
+                JOIN playable_airport AS pa
+                  ON pa.airport_ident = a.ident AND pa.is_active = 1
+                WHERE a.type IN ('small_airport', 'medium_airport', 'large_airport')
+                  AND a.latitude_deg IS NOT NULL
+                  AND a.longitude_deg IS NOT NULL
+                ORDER BY a.ident
+                """
+            )
+            airports = cursor.fetchall()
+
+        result = []
+        for row in airports:
+            result.append({
+                "ident": row["ident"],
+                "name": row["name"],
+                "latitude_deg": float(row["latitude_deg"]),
+                "longitude_deg": float(row["longitude_deg"]),
+                "fuel_buy_price": float(row["fuel_buy_price"]),
+                "fuel_sell_price": float(row["fuel_sell_price"])
+            })
+
+        return jsonify({"airports": result})
+    except pymysql.MySQLError:
+        current_app.logger.exception("Failed to retrieve airports")
+        return jsonify({"error": "database error while retrieving airports"}), 503

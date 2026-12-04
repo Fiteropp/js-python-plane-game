@@ -4,13 +4,37 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Plane Survival</title>
-  <link rel="stylesheet" href="styles.css">
-  <script defer src="game-data.js"></script>
-  <script defer src="app.js"></script>
-  <script defer src="routes.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <header id="bar"><button id="back" aria-label="Back to main menu" hidden>‹</button><strong id="caption">Plane Survival</strong></header>
+  <header id="bar">
+    <button id="back" aria-label="Back to main menu" hidden>‹</button>
+    <strong id="caption">Plane Survival</strong>
+    <div class="hud-right">
+      <div class="time-pill">
+        <svg class="day-night-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <circle cx="12" cy="12" r="10"/>
+          <path d="M12 2a10 10 0 0 1 0 20M12 2a10 10 0 0 0 0 20M2 12a10 10 0 0 1 20 0M2 12a10 10 0 0 0 20 0"/>
+        </svg>
+        <span id="game-time-display">00:00</span>
+      </div>
+      <div class="speed-chip">
+        <span class="speed-label">SPEED</span>
+        <span id="game-speed-display">1x</span>
+      </div>
+      <button class="btn btn-secondary" id="fast-forward-btn" title="Fast forward">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="13 19 22 12 13 5 13 19"/>
+          <polygon points="2 19 11 12 2 5 2 19"/>
+        </svg>
+      </button>
+      <span id="game-name-display" class="game-name"></span>
+    </div>
+  </header>
+
   <main>
     <section id="home">
       <div class="menu"><h1><span class="icon">✈</span> Plane Survival</h1>
@@ -31,8 +55,24 @@
       <p id="message" role="status"></p>
     </section>
     <section id="game" hidden aria-label="Game screen">
-      <div class="map"><div class="airport card"><span class="icon">✈</span><div><small>CURRENT AIRPORT</small><strong id="airport"></strong><small id="ident"></small></div><div class="badges"><span id="fuel-tag"></span><span id="condition-tag"></span></div></div>
+      <div class="map">
+        <div class="airport card">
+          <span class="icon">✈</span>
+          <div><small>CURRENT AIRPORT</small><strong id="airport"></strong><small id="ident"></small></div>
+          <div class="badges"><span id="fuel-tag"></span><span id="condition-tag"></span></div>
+        </div>
         <button id="pause" aria-label="Game menu" title="Game menu (Esc)">☰</button>
+        <div id="placeholder-fallback" class="map-placeholder" style="background-image: url('https://tile.openstreetmap.org/3/4/2.png'); background-size: cover; background-position: center;">
+          <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: var(--text-secondary); text-align: center; background: rgba(246, 245, 244, 0.9); padding: 2rem;">
+            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="var(--accent-blue)" stroke-width="1.5" style="margin-bottom: 1rem; opacity: 0.5;">
+              <circle cx="12" cy="12" r="10"/>
+              <path d="M12 2a10 10 0 0 1 0 20M12 2a10 10 0 0 0 0 20M2 12a10 10 0 0 1 20 0M2 12a10 10 0 0 0 20 0"/>
+            </svg>
+            <p style="margin: 0; font-size: 1rem;">Loading map...</p>
+            <p style="margin: 0.5rem 0 0; font-size: 0.75rem; opacity: 0.7;">Enable JavaScript for interactive map</p>
+          </div>
+        </div>
+        <div id="map" class="map-container" style="display: none;"></div>
       </div>
       <section class="card route-panel" aria-labelledby="route-title">
         <h2 id="route-title">Flight destinations</h2>
@@ -53,4 +93,16 @@
   </main>
   <dialog id="airport-service" aria-labelledby="service-title"><h2 id="service-title"></h2><p id="service-info"></p><form method="dialog"><button>Back</button></form></dialog>
   <dialog id="menu" aria-label="Game menu"><button id="resume" class="blue">Resume</button><button id="main-menu">Main menu</button></dialog>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script src="./app.js"></script>
+  <script src="./map.js"></script>
+  <script src="./game-data.js"></script>
+  <script src="./routes.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(console.error);
+    }
+  </script>
 </body></html>

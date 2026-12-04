@@ -1,0 +1,68 @@
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const http = require("node:http");
+const fs = require("node:fs/promises");
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
+
+(async () => {
+  const root = path.resolve(__dirname, "..");
+  const files = new Set(["index.html", "styles.css", "world.svg", "app.js", "game-data.js"]);
+  const server = http.createServer(async (req, res) => {
+    const name = req.url === "/" ? "index.html" : req.url.slice(1);
+    if (!files.has(name)) return res.writeHead(404).end();
+    const mime = { html: "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml" };
+    res.setHeader("Content-Type", mime[name.split(".").pop()]);
+    res.end(await fs.readFile(path.join(root, name)));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const click = id => page.locator("#" + id).click();
+    const flight = { id: "flight-18", name: "Test pilot", location: { ident: "EFHK", name: "Helsinki Vantaa" },
+      aircraft: { name: "Cessna 208" }, fuel: 64, fuel_capacity: 200, reputation: 45, money: 1489, aircraft_condition: 96 };
+    await page.goto("http://127.0.0.1:" + server.address().port);
+    await click("play");
+    assert(await page.locator("#continue").isDisabled());
+    await click("new");
+    await page.locator("#game").waitFor();
+    assert.match(await page.locator("#event").innerText(), /Local save/);
+    await click("pause");
+    await click("resume");
+    assert(!await page.locator("#menu").isVisible());
+    await page.keyboard.press("Escape");
+    await click("main-menu");
+    await page.reload();
+    await click("play");
+    await click("continue");
+    await page.locator("#game").waitFor();
+    await click("pause");
+    await click("main-menu");
+    await click("play");
+    await page.route("**/api/games", route => {
+      assert.equal(route.request().method(), "POST");
+      return route.fulfill({ status: 201, json: flight });
+    });
+    await click("new"); await page.locator("#game").waitFor();
+    assert.equal(await page.locator("#fuel").innerText(), "64 / 200 L");
+    await click("pause");
+    await click("main-menu");
+    await click("play");
+    await page.route("**/api/games/flight-18", route => route.fulfill({ status: 503 }));
+    await click("continue"); await page.getByText("Game server returned HTTP 503.").waitFor();
+    await page.unroute("**/api/games/flight-18");
+    await page.route("**/api/games/flight-18", route => route.fulfill({ json: { ...flight, fuel: 50 } }));
+    await click("continue"); await page.locator("#game").waitFor();
+    assert.equal(await page.locator("#fuel").innerText(), "50 / 200 L");
+    await page.setViewportSize({ width: 320, height: 720 });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual(errors, []);
+    console.log( "Menu tests passed." );
+  } finally {
+    if (browser) await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+})().catch(error => { console.error( error ); process.exitCode = 1; });

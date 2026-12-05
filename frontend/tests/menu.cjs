@@ -24,6 +24,11 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     const click = id => page.locator("#" + id).click();
     const flight = { id: "flight-18", name: "Test pilot", location: { ident: "EFHK", name: "Helsinki Vantaa" },
       aircraft: { name: "Cessna 208" }, fuel: 64, fuel_capacity: 200, reputation: 45, money: 1489, aircraft_condition: 96 };
+    await page.route("**/api/airports", route => route.fulfill({ json: { airports: [
+      { ident: "EFHK", name: "Helsinki Vantaa", latitude_deg: 60.3172, longitude_deg: 24.9633, is_active: 1 },
+      { ident: "EETN", name: "Tallinn", latitude_deg: 59.4133, longitude_deg: 24.8328, is_active: 1 },
+      { ident: "EVRA", name: "Riga", latitude_deg: 56.9236, longitude_deg: 23.9711, is_active: 0 }
+    ] } }));
     await page.goto("http://127.0.0.1:" + server.address().port);
     await click("play");
     assert(await page.locator("#continue").isDisabled());
@@ -31,7 +36,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await page.locator("#game").waitFor();
     assert.match(await page.locator("#event").innerText(), /Local save/);
     assert(await page.locator("#fly").isDisabled());
-    assert.match(await page.locator("#restrictions").innerText(), /Warsaw.*Outside/);
+    await page.getByText(/Riga.*closed to flights/).waitFor();
     await page.selectOption("#destination", "EETN");
     assert.match(await page.locator("#route-details").innerText(), /Estimated fuel: .* L/);
     await click("jobs");

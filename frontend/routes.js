@@ -1,30 +1,30 @@
 "use strict";
 
-const airports = [
-  ["EFHK", "Helsinki Vantaa", 60.3172, 24.9633],
-  ["EETN", "Tallinn", 59.4133, 24.8328],
-  ["EVRA", "Riga", 56.9236, 23.9711],
-  ["ESSA", "Stockholm Arlanda", 59.6519, 17.9186],
-  ["EPWA", "Warsaw Chopin", 52.1657, 20.9671]
-];
 let destinations = [];
 let routeVersion;
 let loadingRoutes = 0;
 let commandId;
 let departing = false;
 
-function localRoutes(flight) {
+async function localRoutes(flight) {
+  const response = await fetch("/api/airports");
+  if (!response.ok) throw new Error("Airport database is unavailable. Please retry.");
+  const data = await response.json();
+  const airports = data.airports.map(a => [a.ident, a.name, Number(a.latitude_deg), Number(a.longitude_deg), a.is_active]);
   const origin = airports.find(a => a[0] === flight.location.ident);
-  if (!origin) return [];
+  if (!origin) throw new Error("Current airport is missing from the airport database.");
   const rad = Math.PI / 180;
-  return airports.filter(a => a !== origin).map(([id, name, lat, lon]) => {
+  return airports.filter(a => a !== origin).map(([id, name, lat, lon, active]) => {
     const h = Math.sin((lat - origin[2]) * rad / 2) ** 2 +
       Math.cos(lat * rad) * Math.cos(origin[2] * rad) * Math.sin((lon - origin[3]) * rad / 2) ** 2;
     const km = Math.round(2 * 6371 * Math.asin(Math.sqrt(h)) * 100) / 100;
     const burn = flight.aircraft_condition < 50 ? 0.125 : 0.1;
+    const blocked = [];
+    if (km < 50) blocked.push("OUT_OF_RANGE");
+    if (!active) blocked.push("AIRPORT_UNAVAILABLE");
     return { destination_ident: id, name, distance_km: km, fuel_required: Math.ceil((5 + km * burn) * 100) / 100,
-      condition_loss: Math.round((1 + km / 200) * 100) / 100, blocked_by: km > 800 || km < 50 ? ["OUT_OF_RANGE"] : [] };
-  });
+      condition_loss: Math.round((1 + km / 200) * 100) / 100, blocked_by: blocked };
+  }).filter(route => route.distance_km <= 800);
 }
 
 function restrictions(route) {
@@ -32,12 +32,19 @@ function restrictions(route) {
   if (saved.flight.status !== "active") reasons.push("Game has ended");
   if (Number(saved.flight.aircraft_condition) <= 0) reasons.push("Aircraft destroyed");
   if (route.blocked_by.includes("OUT_OF_RANGE")) reasons.push("Outside the 50–800 km range");
-  if (route.blocked_by.includes("AIRPORT_LOCKED")) reasons.push("Airport restricted until game minute " + route.locked_until_game_time);
+  if (route.blocked_by.includes("AIRPORT_LOCKED")) {
+    let reason = route.lock_reason || "Airport restricted";
+    if (route.locked_until_game_time != null) reason += " until game minute " + route.locked_until_game_time;
+    reasons.push(reason);
+  }
+  if (route.blocked_by.includes("AIRPORT_UNAVAILABLE")) reasons.push("Airport is closed to flights");
+  if (route.blocked_by.includes("GAME_FINISHED")) reasons.push("Game has ended");
+  if (route.blocked_by.includes("AIRCRAFT_DESTROYED")) reasons.push("Aircraft destroyed");
   if (route.blocked_by.includes("INSUFFICIENT_FUEL") || Number(route.fuel_required) > Number(saved.flight.fuel)) {
     reasons.push("Needs " + format(route.fuel_required) + " L; only " + format(saved.flight.fuel) + " L available");
   }
   for (const code of route.blocked_by) {
-    if (!["OUT_OF_RANGE", "AIRPORT_LOCKED", "INSUFFICIENT_FUEL"].includes(code)) reasons.push("Unavailable: " + code);
+    if (!["OUT_OF_RANGE", "AIRPORT_LOCKED", "INSUFFICIENT_FUEL", "AIRPORT_UNAVAILABLE", "GAME_FINISHED", "AIRCRAFT_DESTROYED"].includes(code)) reasons.push("Unavailable: " + code);
   }
   return reasons;
 }
@@ -73,7 +80,7 @@ async function loadRoutes() {
   try {
     let routes;
     if (saved.source === "local") {
-      routes = localRoutes(flight);
+      routes = await localRoutes(flight);
     } else {
       const response = await fetch("/api/v1/games/" + encodeURIComponent(flight.id) + "/routes");
       if (!response.ok) throw new Error("Routes unavailable (HTTP " + response.status + ").");
@@ -82,6 +89,7 @@ async function loadRoutes() {
       routes = data.routes;
       routeVersion = data.state_version;
     }
+    if (attempt !== loadingRoutes) return;
     for (const route of routes) {
       const title = route.name ? route.name + " (" + route.destination_ident + ")" : route.destination_ident;
       const reasons = restrictions(route);

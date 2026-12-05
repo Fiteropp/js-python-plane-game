@@ -5,6 +5,7 @@ from flask import Flask, request
 from config import Config
 from extensions import close_db, get_db
 from routes import account_bp, health_bp
+from routes.airports import airports_bp
 from flight_fuel_calc.flight_distance import Fuel_consumption
 
 
@@ -14,6 +15,7 @@ def create_app():
 
     app.register_blueprint(health_bp, url_prefix="/api")
     app.register_blueprint(account_bp, url_prefix="/api/account")
+    app.register_blueprint(airports_bp, url_prefix="/api")
 
     app.teardown_appcontext(close_db)
 

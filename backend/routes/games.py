@@ -86,7 +86,7 @@ def _session_state(cursor, game_id):
     market = cursor.fetchone()
 
     return {
-        "game_id": game["id"],
+        "id": game["id"],
         "name": game["name"],
         "state_version": game["state_version"],
         "game_time": game["game_time"],
@@ -160,6 +160,7 @@ def _ensure_session_catalog(cursor):
             aircraft["fuel_burn_per_km"],
             aircraft["repair_cost_per_point"],
             aircraft["maintenance_interval"],
+            aircraft["upgrade_slots"],
         ),
     )
     cursor.execute(

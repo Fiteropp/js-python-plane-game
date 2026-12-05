@@ -104,3 +104,17 @@ document.addEventListener("keydown", event => {
     byId("menu").showModal();
   }
 });
+
+// Health check only - no UI pollution
+async function checkHealth() {
+  try {
+    const res = await fetch("/api/health");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    console.log('Backend:', data.status);
+  } catch (err) {
+    console.warn('Backend offline:', err.message);
+  }
+}
+
+checkHealth();

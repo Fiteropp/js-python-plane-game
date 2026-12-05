@@ -11,33 +11,75 @@ const MapApp = (function() {
   let gameState = null;
   let airportAccess = {};
 
-  const PLANE_ICON = L.divIcon({
-    className: 'plane-marker',
-    html: '✈️',
-    iconSize: [28, 28],
-    iconAnchor: [14, 14]
-  });
+  const ACCENT_BLUE = '#3688eb';
+  const MARKER_STROKE = '#deddda';
+  const MARKER_FILL = '#ffffff';
 
-  const AIRPORT_ICON = L.divIcon({
-    className: 'airport-marker',
-    html: '',
-    iconSize: [14, 14],
-    iconAnchor: [7, 7]
-  });
+  function createAirportIcon(locked = false, isCurrent = false) {
+    const size = isCurrent ? 24 : 18;
+    const strokeWidth = isCurrent ? 2 : 1.5;
+    const fill = locked ? '#f5f5f5' : MARKER_FILL;
+    const stroke = locked ? '#bdbdbd' : MARKER_STROKE;
+    const opacity = locked ? 0.6 : 1;
 
-  const LOCKED_AIRPORT_ICON = L.divIcon({
-    className: 'airport-marker locked',
-    html: '',
-    iconSize: [14, 14],
-    iconAnchor: [7, 7]
-  });
+    const svg = `
+      <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="opacity: ${opacity};">
+        <circle cx="${size/2}" cy="${size/2}" r="${size/2 - strokeWidth/2}" 
+                fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/>
+        ${isCurrent ? `<circle cx="${size/2}" cy="${size/2}" r="${size/2 - 4}" fill="${ACCENT_BLUE}"/>` : ''}
+      </svg>
+    `.trim();
 
-  const CURRENT_AIRPORT_ICON = L.divIcon({
-    className: 'airport-marker current',
-    html: '',
-    iconSize: [18, 18],
-    iconAnchor: [9, 9]
-  });
+    return L.divIcon({
+      className: 'airport-marker-custom',
+      html: svg,
+      iconSize: [size, size],
+      iconAnchor: [size/2, size/2],
+      popupAnchor: [0, -size/2]
+    });
+  }
+
+  function createPlaneIcon() {
+    const svg = `
+      <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="11" fill="${ACCENT_BLUE}" opacity="0.15"/>
+        <path d="M2.5 19h19l-5.5-6.5L12 4l5.5 6.5L21.5 19H2.5z" fill="${ACCENT_BLUE}"/>
+      </svg>
+    `.trim();
+
+    return L.divIcon({
+      className: 'plane-marker-custom',
+      html: svg,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14],
+      popupAnchor: [0, -14]
+    });
+  }
+
+  function createClusterIcon(count) {
+    let size = 'small';
+    if (count >= 100) size = 'large';
+    else if (count >= 10) size = 'medium';
+
+    const dimensions = { small: 36, medium: 44, large: 52 };
+    const d = dimensions[size];
+    const fontSize = { small: 12, medium: 14, large: 16 }[size];
+
+    return L.divIcon({
+      html: `
+        <div class="marker-cluster-${size}" style="
+          width: ${d}px; height: ${d}px; border-radius: 50%;
+          background: ${ACCENT_BLUE}; border: 2px solid white;
+          display: flex; align-items: center; justify-content: center;
+          box-shadow: 0 2px 8px rgba(54, 136, 235, 0.4);
+          font-size: ${fontSize}px; font-weight: 600; color: white;
+        ">${count}</div>
+      `,
+      className: 'marker-cluster-custom',
+      iconSize: [d, d],
+      iconAnchor: [d/2, d/2]
+    });
+  }
 
   function haversineDistance(lat1, lon1, lat2, lon2) {
     const R = 6371;
@@ -53,6 +95,12 @@ const MapApp = (function() {
 
   function formatDistance(km) {
     return `${km.toFixed(2)} km`;
+  }
+
+  function formatGameTime(minutes) {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
   }
 
   function isAirportLocked(ident) {
@@ -75,37 +123,47 @@ const MapApp = (function() {
     const locked = isAirportLocked(airport.ident);
     const remaining = getLockRemainingMinutes(airport.ident);
     let content = `
-      <div class="airport-popup">
-        <strong>${airport.ident}</strong> - ${airport.name}<br>
-        <span class="airport-label">Fuel Buy:</span> <span class="airport-value">${airport.fuel_buy_price.toFixed(4)}</span> credits/L<br>
-        <span class="airport-label">Fuel Sell:</span> <span class="airport-value">${airport.fuel_sell_price.toFixed(4)}</span> credits/L
+      <div class="airport-popup" style="min-width: 200px; padding: 4px;">
+        <strong style="font-size: 13px; color: #1a1a1a;">${airport.ident}</strong> 
+        <span style="font-size: 12px; color: #6b6b6b;">${airport.name}</span><br>
+        <span style="font-size: 11px; color: #6b6b6b;">Fuel Buy:</span> 
+        <span style="font-size: 11px; font-weight: 500; color: #1a1a1a;">${airport.fuel_buy_price.toFixed(4)}</span> credits/L<br>
+        <span style="font-size: 11px; color: #6b6b6b;">Fuel Sell:</span> 
+        <span style="font-size: 11px; font-weight: 500; color: #1a1a1a;">${airport.fuel_sell_price.toFixed(4)}</span> credits/L
     `;
     if (locked && remaining !== null) {
-      content += `<br><span class="locked">🔒 Locked for ${remaining} more minutes</span>`;
+      content += `<br><span style="font-size: 11px; color: #999;">🔒 Locked ${remaining} min</span>`;
     } else if (airport.ident === currentAirportIdent) {
-      content += `<br><span class="airport-value">✈️ Current location</span>`;
+      content += `<br><span style="font-size: 11px; font-weight: 500; color: ${ACCENT_BLUE};">✈ Current location</span>`;
     }
     content += '</div>';
     return content;
   }
 
-  function updateAirportMarker(ident) {
-    const marker = airportMarkers[ident];
-    const airport = allAirports.find(a => a.ident === ident);
-    if (!marker || !airport) return;
-
-    const locked = isAirportLocked(ident);
-    const isCurrent = ident === currentAirportIdent;
-
-    if (isCurrent) {
-      marker.setIcon(CURRENT_AIRPORT_ICON);
-    } else if (locked) {
-      marker.setIcon(LOCKED_AIRPORT_ICON);
-    } else {
-      marker.setIcon(AIRPORT_ICON);
+  function generateCurvePoints(lat1, lon1, lat2, lon2, curveFactor = 0.3) {
+    const midLat = (lat1 + lat2) / 2;
+    const midLon = (lon1 + lon2) / 2;
+    
+    const dLat = lat2 - lat1;
+    const dLon = lon2 - lon1;
+    const distance = Math.sqrt(dLat * dLat + dLon * dLon);
+    
+    const perpLat = -dLon * curveFactor;
+    const perpLon = dLat * curveFactor;
+    
+    const controlLat = midLat + perpLat * (distance / 10);
+    const controlLon = midLon + perpLon * (distance / 10);
+    
+    const points = [];
+    const steps = 20;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const mt = 1 - t;
+      const lat = mt * mt * lat1 + 2 * mt * t * controlLat + t * t * lat2;
+      const lon = mt * mt * lon1 + 2 * mt * t * controlLon + t * t * lon2;
+      points.push([lat, lon]);
     }
-
-    marker.setPopupContent(createAirportPopup(airport));
+    return points;
   }
 
   function onAirportClick(airport) {
@@ -127,48 +185,129 @@ const MapApp = (function() {
 
     const distance = haversineDistance(current.latitude_deg, current.longitude_deg, airport.latitude_deg, airport.longitude_deg);
 
-    routePolyline = L.polyline([
-      [current.latitude_deg, current.longitude_deg],
-      [airport.latitude_deg, airport.longitude_deg]
-    ], {
-      color: '#3388ff',
-      weight: 3,
-      opacity: 0.8,
-      dashArray: '10, 10'
+    const curvePoints = generateCurvePoints(
+      current.latitude_deg, current.longitude_deg,
+      airport.latitude_deg, airport.longitude_deg
+    );
+
+    routePolyline = L.polyline(curvePoints, {
+      color: ACCENT_BLUE,
+      weight: 2.5,
+      opacity: 0.85,
+      lineCap: 'round',
+      lineJoin: 'round',
+      dashArray: '8, 6',
+      dashOffset: 0
     }).addTo(map);
 
-    map.fitBounds(routePolyline.getBounds().pad(0.1), { maxZoom: 6 });
+    const animDash = () => {
+      let offset = 0;
+      const animate = () => {
+        offset -= 0.5;
+        if (routePolyline) {
+          routePolyline.setStyle({ dashOffset: offset });
+          requestAnimationFrame(animate);
+        }
+      };
+      animate();
+    };
+    animDash();
 
-    showAirportInfo(airport, distance);
+    map.fitBounds(routePolyline.getBounds().pad(0.12), { maxZoom: 6 });
   }
 
-  function showAirportInfo(airport, distance) {
-    const locked = isAirportLocked(airport.ident);
-    const remaining = getLockRemainingMinutes(airport.ident);
-    const details = document.getElementById('airport-details');
-    details.innerHTML = `
-      <div class="airport-row"><span class="airport-label">ICAO:</span> <span class="airport-value">${airport.ident}</span></div>
-      <div class="airport-row"><span class="airport-label">Name:</span> <span class="airport-value">${airport.name}</span></div>
-      <div class="airport-row"><span class="airport-label">Coordinates:</span> <span class="airport-value">${airport.latitude_deg.toFixed(4)}, ${airport.longitude_deg.toFixed(4)}</span></div>
-      <div class="airport-row"><span class="airport-label">Distance:</span> <span class="route-distance">${formatDistance(distance)}</span></div>
-      <div class="airport-row"><span class="airport-label">Fuel Buy:</span> <span class="airport-value">${airport.fuel_buy_price.toFixed(4)}</span> credits/L</div>
-      <div class="airport-row"><span class="airport-label">Fuel Sell:</span> <span class="airport-value">${airport.fuel_sell_price.toFixed(4)}</span> credits/L</div>
-      ${locked ? `<div class="airport-row"><span class="locked">🔒 Locked for ${remaining} minutes</span></div>` : ''}
-      ${airport.ident === currentAirportIdent ? '<div class="airport-row"><span class="airport-value">✈️ Current location</span></div>' : ''}
-    `;
-  }
-
-  function updatePlaneInfo() {
+  function updateHUD() {
     if (!gameState) return;
-    const details = document.getElementById('plane-details');
-    details.innerHTML = `
-      <div class="airport-row"><span class="airport-label">Fuel:</span> <span class="airport-value">${parseFloat(gameState.plane.fuel).toFixed(2)} / ${parseFloat(gameState.plane.fuel_capacity).toFixed(2)} L</span></div>
-      <div class="airport-row"><span class="airport-label">Condition:</span> <span class="airport-value">${parseFloat(gameState.plane.condition_pct).toFixed(2)}%</span></div>
-      <div class="airport-row"><span class="airport-label">Money:</span> <span class="airport-value">${parseFloat(gameState.money).toFixed(2)} credits</span></div>
-      <div class="airport-row"><span class="airport-label">Reputation:</span> <span class="airport-value">${gameState.reputation}</span></div>
-      <div class="airport-row"><span class="airport-label">Game Time:</span> <span class="airport-value">${gameState.game_time} min</span></div>
-      <div class="airport-row"><span class="airport-label">Location:</span> <span class="airport-value">${gameState.location_ident}</span></div>
-    `;
+    
+    const timeDisplay = document.getElementById('game-time-display');
+    if (timeDisplay) {
+      timeDisplay.textContent = formatGameTime(gameState.game_time || 0);
+    }
+
+    const speedDisplay = document.getElementById('game-speed-display');
+    if (speedDisplay) {
+      speedDisplay.textContent = '1x';
+    }
+
+    const gameNameDisplay = document.getElementById('game-name-display');
+    if (gameNameDisplay && gameState.name) {
+      gameNameDisplay.textContent = gameState.name;
+      gameNameDisplay.style.display = 'inline';
+    }
+  }
+
+  function updateAirportCard() {
+    if (!gameState || !currentAirportIdent) return;
+
+    const current = allAirports.find(a => a.ident === currentAirportIdent);
+    if (!current) return;
+
+    const plane = gameState.plane || {};
+    const market = gameState.market || {};
+
+    document.getElementById('current-airport-name').textContent = current.name;
+    document.getElementById('current-airport-meta').textContent = `${current.ident} • ${current.latitude_deg.toFixed(4)}, ${current.longitude_deg.toFixed(4)}`;
+
+    const jobsDot = document.getElementById('jobs-status-dot');
+    const jobsLabel = document.getElementById('jobs-status-label');
+    const hasDelivery = gameState.active_delivery !== null;
+    if (jobsDot) {
+      jobsDot.classList.toggle('inactive', !hasDelivery);
+    }
+    if (jobsLabel) {
+      jobsLabel.textContent = hasDelivery ? 'Active delivery' : 'No jobs available';
+    }
+
+    document.getElementById('airport-fuel-price').textContent = `Buy ${market.buy_price?.toFixed(4) ?? '—'} / Sell ${market.sell_price?.toFixed(4) ?? '—'}`;
+    
+    const conditionPct = plane.condition_pct || 0;
+    const repairCost = plane.repair_cost_per_point || 0;
+    document.getElementById('airport-condition-price').textContent = `${conditionPct.toFixed(1)}% • ${repairCost.toFixed(2)}/pt`;
+  }
+
+  function updateFuelCard() {
+    if (!gameState) return;
+    const plane = gameState.plane || {};
+
+    const fuel = plane.fuel || 0;
+    const fuelCapacity = plane.fuel_capacity || 0;
+    const fuelPct = fuelCapacity > 0 ? (fuel / fuelCapacity * 100) : 0;
+    const fuelBurn = plane.fuel_burn_per_km || 0;
+    const range = fuelBurn > 0 ? (fuel / fuelBurn) : 0;
+
+    document.getElementById('fuel-current').textContent = fuel.toFixed(1);
+    document.getElementById('fuel-capacity').textContent = `/ ${fuelCapacity.toFixed(1)} L`;
+    document.getElementById('fuel-fill').style.width = `${Math.min(100, fuelPct)}%`;
+    document.getElementById('fuel-range').textContent = `Range: ${Math.round(range)} km`;
+    document.getElementById('fuel-burn').textContent = `Burn: ${fuelBurn.toFixed(4)} L/km`;
+  }
+
+  function updatePlaneCard() {
+    if (!gameState) return;
+    const plane = gameState.plane || {};
+
+    document.getElementById('plane-name').textContent = plane.name || '—';
+    document.getElementById('plane-model').textContent = plane.model || '—';
+
+    const conditionPct = plane.condition_pct || 0;
+    document.getElementById('durability-fill').style.width = `${Math.min(100, conditionPct)}%`;
+  }
+
+  function updatePlayerCard() {
+    if (!gameState) return;
+
+    document.getElementById('player-level').textContent = Math.max(1, Math.floor((gameState.reputation || 0) / 10) + 1);
+    document.getElementById('player-reputation').textContent = gameState.reputation || 0;
+    document.getElementById('reputation-fill').style.width = `${Math.min(100, gameState.reputation || 0)}%`;
+    document.getElementById('player-balance').textContent = (gameState.money || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' cr';
+  }
+
+  function updateAllUI() {
+    updateHUD();
+    updateAirportCard();
+    updateFuelCard();
+    updatePlaneCard();
+    updatePlayerCard();
   }
 
   function renderAirportMarkers() {
@@ -181,24 +320,42 @@ const MapApp = (function() {
       if (airport.ident === currentAirportIdent) return;
 
       const locked = isAirportLocked(airport.ident);
-      const icon = locked ? LOCKED_AIRPORT_ICON : AIRPORT_ICON;
+      const icon = createAirportIcon(locked, false);
 
       const marker = L.marker([airport.latitude_deg, airport.longitude_deg], {
         icon: icon,
-        title: `${airport.ident} - ${airport.name}`
+        title: `${airport.ident} - ${airport.name}`,
+        riseOnHover: true,
+        riseOffset: 500
       });
 
-      marker.bindPopup(createAirportPopup(airport));
+      marker.bindPopup(createAirportPopup(airport), {
+        closeButton: false,
+        className: 'custom-popup'
+      });
 
       marker.on('click', () => onAirportClick(airport));
+      marker.on('mouseover', () => {
+        if (!locked && airport.ident !== currentAirportIdent) {
+          marker.setIcon(createAirportIcon(false, true));
+        }
+      });
+      marker.on('mouseout', () => {
+        if (!locked && airport.ident !== currentAirportIdent) {
+          marker.setIcon(createAirportIcon(locked, false));
+        }
+      });
 
       airportMarkers[airport.ident] = marker;
       markersCluster.addLayer(marker);
     });
 
-    if (planeMarker) {
-      planeMarker.setLatLng([currentAirportIdent ? allAirports.find(a => a.ident === currentAirportIdent).latitude_deg : 0,
-                             currentAirportIdent ? allAirports.find(a => a.ident === currentAirportIdent).longitude_deg : 0]);
+    if (planeMarker && currentAirportIdent) {
+      const current = allAirports.find(a => a.ident === currentAirportIdent);
+      if (current) {
+        planeMarker.setLatLng([current.latitude_deg, current.longitude_deg]);
+        planeMarker.setOpacity(1);
+      }
     }
   }
 
@@ -252,7 +409,8 @@ const MapApp = (function() {
       map = L.map('map', {
         center: [60, 20],
         zoom: 4,
-        zoomControl: true
+        zoomControl: true,
+        preferCanvas: true
       });
 
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -264,30 +422,23 @@ const MapApp = (function() {
         spiderfyOnMaxZoom: true,
         showCoverageOnHover: false,
         zoomToBoundsOnClick: true,
-        maxClusterRadius: 80,
+        maxClusterRadius: 60,
+        chunkedLoading: true,
         iconCreateFunction: function(cluster) {
-          const count = cluster.getChildCount();
-          let size = 'small';
-          if (count >= 100) size = 'large';
-          else if (count >= 10) size = 'medium';
-          return L.divIcon({
-            html: `<div><span>${count}</span></div>`,
-            className: `marker-cluster marker-cluster-${size}`,
-            iconSize: size === 'small' ? [30, 30] : size === 'medium' ? [40, 40] : [50, 50]
-          });
+          return createClusterIcon(cluster.getChildCount());
         }
       });
 
       map.addLayer(markersCluster);
 
-      planeMarker = L.marker([0, 0], { icon: PLANE_ICON });
+      planeMarker = L.marker([0, 0], { icon: createPlaneIcon(), opacity: 0 });
       planeMarker.addTo(map);
 
       await loadGameData();
 
       placeholder.style.display = 'none';
       mapDiv.style.display = 'block';
-      gameUI.style.display = 'flex';
+      gameUI.style.display = 'grid';
 
       map.invalidateSize();
 
@@ -325,8 +476,6 @@ const MapApp = (function() {
         (gameState.airport_access || []).forEach(a => {
           airportAccess[a.airport_ident] = a;
         });
-        document.getElementById('game-info').textContent = `Game: ${gameState.name} (${gameState.game_id.slice(0,8)})`;
-        document.getElementById('game-info').style.display = 'inline';
       }
     }
 
@@ -337,31 +486,18 @@ const MapApp = (function() {
       if (current) {
         map.setView([current.latitude_deg, current.longitude_deg], 5);
         planeMarker.setLatLng([current.latitude_deg, current.longitude_deg]);
+        planeMarker.setOpacity(1);
       }
     }
 
     renderAirportMarkers();
-    updatePlaneInfo();
+    updateAllUI();
   }
 
   function init() {
     document.addEventListener('DOMContentLoaded', async () => {
-      const statusEl = document.getElementById('status');
-      try {
-        const res = await fetch('/api/health');
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        statusEl.textContent = `OK (${data.status})`;
-      } catch (err) {
-        statusEl.textContent = `Offline (${err.message})`;
-      }
-
       const urlParams = new URLSearchParams(window.location.search);
       playerKey = urlParams.get('player_key') || localStorage.getItem('player_key');
-
-      if (!playerKey) {
-        statusEl.textContent += ' - No player key (add ?player_key=... or ?game_id=...)';
-      }
 
       await initMap();
     });

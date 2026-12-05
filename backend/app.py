@@ -1,10 +1,9 @@
-import os
-
-from flask import Flask, request
+import pymysql
+from flask import Flask, jsonify, request
 
 from config import Config
 from extensions import close_db, get_db
-from routes import account_bp, health_bp
+from routes import account_bp, health_bp, games_bp
 from routes.airports import airports_bp
 from flight_fuel_calc.flight_distance import Fuel_consumption
 
@@ -15,6 +14,7 @@ def create_app():
 
     app.register_blueprint(health_bp, url_prefix="/api")
     app.register_blueprint(account_bp, url_prefix="/api/account")
+    app.register_blueprint(games_bp, url_prefix="/api/v1")
     app.register_blueprint(airports_bp, url_prefix="/api")
 
     app.teardown_appcontext(close_db)
@@ -29,16 +29,12 @@ def create_app():
             conn = get_db()
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT ident, latitude_deg, longitude_deg FROM airport WHERE ident = %s",
-                    (departure_ident,),
+                    "SELECT ident, latitude_deg, longitude_deg FROM airport WHERE ident IN (%s, %s)",
+                    (departure_ident, destination_ident),
                 )
-                departure = cur.fetchone()
-
-                cur.execute(
-                    "SELECT ident, latitude_deg, longitude_deg FROM airport WHERE ident = %s",
-                    (destination_ident,),
-                )
-                destination = cur.fetchone()
+                rows = cur.fetchall()
+                departure = next((r for r in rows if r["ident"] == departure_ident), None)
+                destination = next((r for r in rows if r["ident"] == destination_ident), None)
 
                 if departure is None:
                     return {"status": "error", "detail": "Departure airport not found."}, 404
@@ -50,6 +46,16 @@ def create_app():
             fuel_capacity = float(request.args["fuel_capacity"])
             fuel_burn_per_km = float(request.args["fuel_burn_per_km"])
             condition_pct = float(request.args["condition_pct"])
+
+            # Input validation
+            if not (0 <= condition_pct <= 100):
+                return {"status": "error", "detail": "condition_pct must be between 0 and 100"}, 400
+            if fuel_capacity < 0:
+                return {"status": "error", "detail": "fuel_capacity must be non-negative"}, 400
+            if fuel_burn_per_km < 0:
+                return {"status": "error", "detail": "fuel_burn_per_km must be non-negative"}, 400
+            if plane_fuel < 0:
+                return {"status": "error", "detail": "plane_fuel must be non-negative"}, 400
 
             flight = Fuel_consumption(
                 departure=departure,
@@ -65,13 +71,18 @@ def create_app():
             return {"status": "success", "result": res}, 200
         except (KeyError, ValueError, TypeError) as e:
             return {"status": "error", "detail": f"Invalid or missing parameter: {str(e)}"}, 400
-        except Exception as e:
-            return {"status": "error", "detail": str(e)}, 504
+        except pymysql.MySQLError:
+            app.logger.exception("Database error calculating flight distance")
+            return {"status": "error", "detail": "database error"}, 503
+        except Exception:
+            app.logger.exception("Unexpected error calculating flight distance")
+            return {"status": "error", "detail": "internal server error"}, 500
 
     return app
 
 
 app = create_app()
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=True)

@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="styles.css">
   <script defer src="game-data.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="routes.js"></script>
 </head>
 <body>
   <header id="bar"><button id="back" aria-label="Back to main menu" hidden>‹</button><strong id="caption">Plane Survival</strong></header>
@@ -33,6 +34,14 @@
       <div class="map"><div class="airport card"><span class="icon">✈</span><div><small>CURRENT AIRPORT</small><strong id="airport"></strong><small id="ident"></small></div><div class="badges"><span id="fuel-tag"></span><span id="condition-tag"></span></div></div>
         <button id="pause" aria-label="Game menu" title="Game menu (Esc)">☰</button>
       </div>
+      <section class="card route-panel" aria-labelledby="route-title">
+        <h2 id="route-title">Flight destinations</h2>
+        <label for="destination">Destination airport</label>
+        <select id="destination"></select>
+        <p id="route-details" role="status"></p>
+        <ul id="restrictions" aria-label="Unavailable destinations"></ul>
+        <div class="route-actions"><button id="fly" class="blue" disabled>Fly</button><button id="jobs">Deliveries</button><button id="market">Fuel trading</button><button id="refresh-routes" hidden>Retry routes</button></div>
+      </section>
       <div class="panel">
         <article class="card"><h2>Event Log</h2><p id="event"></p></article>
         <article class="card"><h2>Fuel</h2><strong id="fuel"></strong><progress id="tank" aria-label="Fuel level"></progress></article>
@@ -42,5 +51,6 @@
       <p class="targets">Victory targets · Reach 5,000 credits or 100 reputation.</p>
     </section>
   </main>
+  <dialog id="airport-service" aria-labelledby="service-title"><h2 id="service-title"></h2><p id="service-info"></p><form method="dialog"><button>Back</button></form></dialog>
   <dialog id="menu" aria-label="Game menu"><button id="resume" class="blue">Resume</button><button id="main-menu">Main menu</button></dialog>
 </body></html>

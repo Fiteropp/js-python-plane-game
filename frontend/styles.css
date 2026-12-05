@@ -64,3 +64,10 @@ dialog button + button { margin-top: 10px; }
   .horizontal { flex-wrap: wrap; }
   .map { height: 52vh; }
 }
+
+.route-panel { margin: 14px; }
+.route-panel label { padding-bottom: 4px; }
+#destination { width: min(100%, 400px); padding: 8px; border: 1px solid #bbb; border-radius: 6px; background: white; font: inherit; }
+#route-details, #service-info { margin: 12px 0; }
+#restrictions { color: #66503a; padding-left: 20px; }
+.route-actions { display: flex; flex-wrap: wrap; gap: 8px; }

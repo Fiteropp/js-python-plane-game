@@ -47,14 +47,10 @@ def register_username():
     data = request.get_json(silent=True) or {}
     username = data.get("username")
 
-    if not isinstance(username, str) or not username.strip():
-        return {"error": "username is required"}, 400
+    if not _valid_username(username):
+        return {"error": f"username must be {USERNAME_MIN_LEN}-{USERNAME_MAX_LEN} characters"}, 400
 
     username = username.strip()
-    if not _valid_username(username):
-        return {
-            "error": f"username must be between {USERNAME_MIN_LEN} and {USERNAME_MAX_LEN} characters"
-        }, 400
 
     try:
         db = get_db()
@@ -115,6 +111,7 @@ def recover():
 
             now = datetime.now(timezone.utc)
             locked_until = account["locked_until"]
+
             # TIMESTAMP with session tz = UTC returns naive UTC datetimes; treat as UTC.
             if locked_until is not None:
                 locked_until_utc = locked_until.replace(tzinfo=timezone.utc)

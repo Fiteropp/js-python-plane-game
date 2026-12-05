@@ -21,6 +21,12 @@ def check_username():
     if not username:
         return {"error": "username is required"}, 400
 
+    username = username.strip()
+    if not _valid_username(username):
+        return {
+            "error": f"username must be between {USERNAME_MIN_LEN} and {USERNAME_MAX_LEN} characters"
+        }, 400
+
     try:
         db = get_db()
         with db.cursor() as cursor:
@@ -103,15 +109,26 @@ def recover():
             if not account["is_active"]:
                 return {"error": "account disabled"}, 403
 
+            now = datetime.now(timezone.utc)
             locked_until = account["locked_until"]
-            if locked_until is not None and locked_until > datetime.now(timezone.utc):
-                return {"error": "account locked"}, 423
+
+            # TIMESTAMP with session tz = UTC returns naive UTC datetimes; treat as UTC.
+            if locked_until is not None:
+                locked_until_utc = locked_until.replace(tzinfo=timezone.utc)
+                if locked_until_utc > now:
+                    return {"error": "account locked"}, 423
+                # Lockout window has elapsed: give a fresh set of attempts.
+                cursor.execute(
+                    "UPDATE player_account SET failed_login_count = 0, locked_until = NULL WHERE id = %s",
+                    (account["id"],),
+                )
+                account["failed_login_count"] = 0
 
             if not verify_key(recovery_key, account["secret_key_hash"]):
                 new_count = account["failed_login_count"] + 1
                 locked = None
                 if new_count >= MAX_FAILED_LOGINS:
-                    locked = datetime.now(timezone.utc) + timedelta(minutes=LOCKOUT_MINUTES)
+                    locked = now + timedelta(minutes=LOCKOUT_MINUTES)
                 cursor.execute(
                     "UPDATE player_account SET failed_login_count = %s, locked_until = %s "
                     "WHERE id = %s",
@@ -123,7 +140,7 @@ def recover():
             cursor.execute(
                 "UPDATE player_account SET failed_login_count = 0, locked_until = NULL, "
                 "last_login_at = %s WHERE id = %s",
-                (datetime.now(timezone.utc), account["id"]),
+                (now, account["id"]),
             )
         db.commit()
         return {"username": username, "status": "recovered"}, 200

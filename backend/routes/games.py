@@ -6,6 +6,7 @@ from decimal import Decimal
 import pymysql
 from extensions import get_db
 from flask import Blueprint, current_app, jsonify, request
+from services.actions import ActionError, action_request, previous_action, record_action, rollback_action
 
 games_bp = Blueprint("games", __name__)
 
@@ -32,7 +33,7 @@ def _session_state(cursor, game_id):
     cursor.execute(
         """
         SELECT g.id, g.name, g.location, a.name AS location_name,
-               g.money, g.reputation, g.status, p.name AS aircraft_name,
+               g.money, g.reputation, g.status, g.state_version, g.game_time, p.name AS aircraft_name,
                pm.code AS aircraft_model, p.fuel, p.fuel_capacity,
                p.condition_pct AS aircraft_condition
         FROM game AS g
@@ -90,6 +91,8 @@ def _session_state(cursor, game_id):
             else None
         ),
         "status": game["status"],
+        "state_version": game["state_version"],
+        "game_time": game["game_time"],
     }
 
 
@@ -159,14 +162,30 @@ def create_game():
     if unknown_fields:
         return jsonify({"error": "unsupported request fields", "fields": sorted(unknown_fields)}), 400
 
-    game_id = str(uuid.uuid4())
+    command_id = request.headers.get("Idempotency-Key")
+    if command_id is not None:
+        try:
+            command_id = str(uuid.UUID(command_id))
+        except ValueError:
+            return jsonify({"error": "Idempotency-Key must be a UUID"}), 400
+    game_id = command_id or str(uuid.uuid4())
+    payload = action_request(game_id, "create_game", {"username": username}, 1)
     account_username = f"local-{game_id.replace('-', '')}"
     account_secret_hash = hashlib.sha256(secrets.token_bytes(32)).hexdigest()
     game_name = username or DEFAULT_GAME_NAME
 
+    conn = None
     try:
         conn = get_db()
+        conn.begin()
         with conn.cursor() as cursor:
+            cursor.execute("SELECT id FROM game WHERE id = %s FOR UPDATE", (game_id,))
+            if cursor.fetchone() is not None:
+                previous = previous_action(cursor, game_id, game_id, "create_game", payload)
+                if previous is None:
+                    raise ActionError("COMMAND_ID_REUSED", "This game identifier is already in use.")
+                conn.rollback()
+                return jsonify(previous), 201
             _ensure_session_catalog(cursor)
             cursor.execute(
                 """
@@ -234,11 +253,22 @@ def create_game():
             )
 
             state = _session_state(cursor, game_id)
+            state = record_action(cursor, game_id, game_id, "create_game", payload, state)
         conn.commit()
         return jsonify(state), 201
+    except ActionError as error:
+        if conn is not None:
+            rollback_action(conn)
+        return jsonify({"error": str(error), "code": error.code}), error.status
     except pymysql.MySQLError:
+        if conn is not None:
+            rollback_action(conn)
         current_app.logger.exception("Failed to create a game session")
         return jsonify({"error": "database error while creating game session"}), 503
+    except Exception:
+        if conn is not None:
+            rollback_action(conn)
+        raise
 
 
 @games_bp.get("/games/<game_id>")

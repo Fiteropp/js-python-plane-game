@@ -1,15 +1,46 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hello World</title>
-  <link rel="stylesheet" href="./styles.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plane Survival</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="game-data.js"></script>
+  <script defer src="app.js"></script>
 </head>
 <body>
-  <h1>Hello World</h1>
-  <p>Backend status: <span id="status">checking...</span></p>
-
-  <script src="./app.js"></script>
-</body>
-</html>
+  <header id="bar"><button id="back" aria-label="Back to main menu" hidden>‹</button><strong id="caption">Plane Survival</strong></header>
+  <main>
+    <section id="home">
+      <div class="menu"><h1><span class="icon">✈</span> Plane Survival</h1>
+        <button id="play" class="blue">Play</button>
+        <div class="rows"><button disabled>♜　Leaderboards <span>›</span></button><button disabled>☷　Settings <span>›</span></button></div>
+      </div>
+    </section>
+    <section id="start" hidden>
+      <h2>Saved Flight</h2>
+      <div class="card horizontal"><div><strong id="save-title">No saved flight</strong><small id="save-detail">Start a new flight below.</small></div><button id="continue" class="blue" disabled>Continue</button></div>
+      <h2>Aircraft</h2><div class="card horizontal"><div><strong id="model">Starter aircraft</strong><small id="air-detail">Assigned at departure</small></div><b aria-hidden="true">✈</b></div>
+      <h2>New Flight</h2><div class="card choices">
+        <label><input type="radio" name="difficulty" disabled> <span>Casual<small>Generous fuel and cheaper repairs</small></span></label>
+        <label><input type="radio" name="difficulty" checked> <span>Standard<small>Balanced economy and weather</small></span></label>
+        <label><input type="radio" name="difficulty" disabled> <span>Realistic<small>Harsh weather and tight margins</small></span></label>
+      </div>
+      <div class="actions"><button id="new" class="blue">Start New Flight</button></div>
+      <p id="message" role="status"></p>
+    </section>
+    <section id="game" hidden aria-label="Game screen">
+      <div class="map"><div class="airport card"><span class="icon">✈</span><div><small>CURRENT AIRPORT</small><strong id="airport"></strong><small id="ident"></small></div><div class="badges"><span id="fuel-tag"></span><span id="condition-tag"></span></div></div>
+        <button id="pause" aria-label="Game menu" title="Game menu (Esc)">☰</button>
+      </div>
+      <div class="panel">
+        <article class="card"><h2>Event Log</h2><p id="event"></p></article>
+        <article class="card"><h2>Fuel</h2><strong id="fuel"></strong><progress id="tank" aria-label="Fuel level"></progress></article>
+        <article class="card"><h2>Aircraft</h2><strong id="aircraft"></strong><p id="condition"></p></article>
+        <article class="card"><h2>Player</h2><strong id="player"></strong><p id="rep"></p><p id="money"></p></article>
+      </div>
+      <p class="targets">Victory targets · Reach 5,000 credits or 100 reputation.</p>
+    </section>
+  </main>
+  <dialog id="menu" aria-label="Game menu"><button id="resume" class="blue">Resume</button><button id="main-menu">Main menu</button></dialog>
+</body></html>

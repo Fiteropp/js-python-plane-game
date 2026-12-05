@@ -1,7 +1,6 @@
 import pymysql
-from flask import g
-
 from config import Config
+from flask import g
 
 
 def get_db():
@@ -15,6 +14,9 @@ def get_db():
             cursorclass=pymysql.cursors.DictCursor,
             autocommit=False,
         )
+
+        with g.db.cursor() as cur:
+            cur.execute("SET time_zone = '+00:00'")
     return g.db
 
 

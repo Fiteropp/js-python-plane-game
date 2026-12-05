@@ -1,12 +1,18 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pymysql
-
 from extensions import get_db
 from flask import Blueprint, request
 from utils.account_keygen import generate_and_hash_key, verify_key
 
 account_bp = Blueprint("account", __name__)
+
+USERNAME_MIN_LEN = 3
+USERNAME_MAX_LEN = 40
+
+
+def _valid_username(username):
+    return isinstance(username, str) and USERNAME_MIN_LEN <= len(username.strip()) <= USERNAME_MAX_LEN
 
 
 @account_bp.post("/check_username")
@@ -35,8 +41,8 @@ def register_username():
     data = request.get_json(silent=True) or {}
     username = data.get("username")
 
-    if not isinstance(username, str) or not username.strip():
-        return {"error": "username is required"}, 400
+    if not _valid_username(username):
+        return {"error": f"username must be {USERNAME_MIN_LEN}-{USERNAME_MAX_LEN} characters"}, 400
 
     username = username.strip()
 
@@ -98,14 +104,14 @@ def recover():
                 return {"error": "account disabled"}, 403
 
             locked_until = account["locked_until"]
-            if locked_until is not None and locked_until > datetime.now():
+            if locked_until is not None and locked_until > datetime.now(timezone.utc):
                 return {"error": "account locked"}, 423
 
             if not verify_key(recovery_key, account["secret_key_hash"]):
                 new_count = account["failed_login_count"] + 1
                 locked = None
                 if new_count >= MAX_FAILED_LOGINS:
-                    locked = datetime.now() + timedelta(minutes=LOCKOUT_MINUTES)
+                    locked = datetime.now(timezone.utc) + timedelta(minutes=LOCKOUT_MINUTES)
                 cursor.execute(
                     "UPDATE player_account SET failed_login_count = %s, locked_until = %s "
                     "WHERE id = %s",
@@ -117,7 +123,7 @@ def recover():
             cursor.execute(
                 "UPDATE player_account SET failed_login_count = 0, locked_until = NULL, "
                 "last_login_at = %s WHERE id = %s",
-                (datetime.now(), account["id"]),
+                (datetime.now(timezone.utc), account["id"]),
             )
         db.commit()
         return {"username": username, "status": "recovered"}, 200

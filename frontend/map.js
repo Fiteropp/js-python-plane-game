@@ -19,6 +19,8 @@ const MapApp = (function() {
   const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
   const ARC_MIN_ZOOM = 6;
   const ARC_COUNT = 8;
+  const NEARBY_RADIUS_KM = 2000;
+  const MARKER_CACHE_KEY = "plane-survival.marker-cache";
   const PLANE_PATH = "M276.3500061035156,293.3999938964844L275,287.25L277.625,284.625C278.75,283.5,279.125,282,278.75,281.25C278,280.875,276.5,281.25,275.375,282.375L272.75,285L266.6000061035156,283.6499938964844C266.2250061035156,283.57501220703125,265.92498779296875,283.7250061035156,265.7749938964844,284.0249938964844L265.54998779296875,284.3999938964844C265.3999938964844,284.7749938964844,265.4750061035156,285.1499938964844,265.7749938964844,285.375L269.75,288L268.25,290.25L266,290.25L265.25,291L267.5,292.5L269,294.75L269.75,294L269.75,291.75L272,290.25L274.625,294.2250061035156C274.8500061035156,294.5249938964844,275.2250061035156,294.6000061035156,275.6000061035156,294.45001220703125L275.9750061035156,294.29998779296875C276.2749938964844,294.07501220703125,276.42498779296875,293.7749938964844,276.3500061035156,293.3999938964844Z";
 
   function escapeHtml(value) {
@@ -151,7 +153,11 @@ const MapApp = (function() {
       maxBounds: worldBounds,
       maxBoundsViscosity: 0.8,
       scrollWheelZoom: true,
-      worldCopyJump: false
+      worldCopyJump: false,
+      preferCanvas: true,
+      fadeAnimation: false,
+      zoomAnimation: false,
+      markerZoomAnimation: false
     });
     map.attributionControl.setPrefix(false);
 
@@ -159,6 +165,9 @@ const MapApp = (function() {
       minZoom: 2,
       maxZoom: 19,
       crossOrigin: true,
+      detectRetina: true,
+      reuseTiles: true,
+      tolerance: 1,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
     }).addTo(map);
 
@@ -422,8 +431,20 @@ const MapApp = (function() {
 
     markersCluster.clearLayers();
     const markers = [];
+    const origin = airportIndex[currentAirportIdent];
+    const originLat = origin?.latitude_deg;
+    const originLon = origin?.longitude_deg;
+    const showNearby = originLat != null && originLon != null;
+
     for (const airport of allAirports) {
       if (airport.ident === currentAirportIdent) continue;
+
+      // Hide airports beyond NEARBY_RADIUS_KM from current location to reduce marker count.
+      if (showNearby) {
+        const km = cachedDistance(originLat, originLon, airport.latitude_deg, airport.longitude_deg);
+        if (km > NEARBY_RADIUS_KM) continue;
+      }
+
       const unavailable = !airport.active || isAirportLocked(airport.ident);
       const marker = L.marker([airport.latitude_deg, airport.longitude_deg], {
         icon: createAirportIcon(unavailable),
@@ -614,8 +635,10 @@ const MapApp = (function() {
     }
 
     if (initialized) {
-      if (changed) renderAirportMarkers();
-      else updatePlaneMarker();
+      if (changed) {
+        distanceCache.clear();
+        renderAirportMarkers();
+      } else updatePlaneMarker();
       renderArcs();
       if (changed) map?.closePopup();
     }
@@ -695,7 +718,17 @@ const MapApp = (function() {
     if (map) map.closePopup();
   }
 
-  function haversineDistance(lat1, lon1, lat2, lon2) {
+  const distanceCache = new Map();
+
+  function cachedDistance(lat1, lon1, lat2, lon2) {
+    const key = lat1.toFixed(4) + "," + lon1.toFixed(4) + "|" + lat2.toFixed(4) + "," + lon2.toFixed(4);
+    let cached = distanceCache.get(key);
+    if (cached === undefined) {
+      cached = haversineDistance(lat1, lon1, lat2, lon2);
+      distanceCache.set(key, cached);
+    }
+    return cached;
+  }
     const R = 6371;
     const toRad = deg => deg * Math.PI / 180;
     const dLat = toRad(lat2 - lat1);
@@ -726,7 +759,8 @@ const MapApp = (function() {
     airportCode,
     airportMeta,
     isAirportLocked,
-    haversineDistance
+    haversineDistance,
+    clearDistanceCache: () => distanceCache.clear()
   };
 })();
 

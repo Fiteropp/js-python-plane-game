@@ -14,6 +14,7 @@ from services.actions import (
     save_action,
 )
 from services.flights import fly
+from services.visits import read_visit_history, read_last_departures
 from utils.account_keygen import generate_and_hash_key, key_prefix, normalise_key, verify_key
 
 games_bp = Blueprint("games", __name__)
@@ -734,6 +735,28 @@ def get_game(game_id):
     except pymysql.MySQLError:
         current_app.logger.exception("Failed to retrieve game session %s", canonical_id)
         return jsonify({"error": "database error while retrieving game session"}), 503
+
+
+@games_bp.get("/games/<game_id>/visits")
+def get_visits(game_id):
+    try:
+        game_id = _canonical_game_id(game_id)
+        with get_db().cursor() as cursor:
+            _authorize_game(cursor, game_id)
+            cursor.execute("SELECT location, game_time, state_version FROM game WHERE id = %s", (game_id,))
+            game = cursor.fetchone()
+            visits = read_visit_history(cursor, game_id)
+            departures = read_last_departures(cursor, game_id)
+        return jsonify({
+            "game_id": game_id, "location_ident": game["location"],
+            "game_time": game["game_time"], "state_version": game["state_version"],
+            "visits": visits, "last_departures": departures,
+        })
+    except ActionError as error:
+        return jsonify({"error": str(error), "code": error.code}), error.status
+    except pymysql.MySQLError:
+        current_app.logger.exception("Failed to retrieve airport visits")
+        return jsonify({"error": "Airport history is unavailable.", "code": "STORAGE_UNAVAILABLE"}), 503
 
 
 @games_bp.post("/games/<game_id>/commands")

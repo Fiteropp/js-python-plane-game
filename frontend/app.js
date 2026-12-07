@@ -195,6 +195,14 @@ function updatePanel(flight) {
 
   display("game-time-display", formatGameTime(flight.game_time));
   display("game-speed-display", "×" + GAME_TIME_SCALE);
+  const delivery = flight.active_delivery;
+  let deliveryText = "No active delivery.";
+  if (delivery) {
+    const remaining = delivery.deadline_game_time - flight.game_time;
+    deliveryText = delivery.origin + " → " + delivery.destination + " · Payment $" + formatDetailed(delivery.reward_money);
+    if (delivery.deadline_game_time != null) deliveryText += remaining < 0 ? " · Overdue" : " · " + remaining + " min remaining";
+  }
+  display("active-delivery", deliveryText);
 }
 
 function showInfo(title, text) {

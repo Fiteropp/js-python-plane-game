@@ -13,6 +13,10 @@ const MapApp = (function() {
   let currentFlight = null;
   let initialized = false;
   let loadingAirports = null;
+  let planePosition = null;
+  let nearbyOnly = true;
+  let airportIconCache = null;
+  let controlsBound = false;
 
   const ACCENT_BLUE = "#3688eb";
   const MARKER_STROKE = "#deddda";
@@ -20,7 +24,8 @@ const MapApp = (function() {
   const ARC_MIN_ZOOM = 6;
   const ARC_COUNT = 8;
   const NEARBY_RADIUS_KM = 2000;
-  const MARKER_CACHE_KEY = "plane-survival.marker-cache";
+  const NEARBY_STORAGE_KEY = "plane-survival.nearby-airports";
+  const RECENTER_ZOOM = 6;
   const PLANE_PATH = "M276.3500061035156,293.3999938964844L275,287.25L277.625,284.625C278.75,283.5,279.125,282,278.75,281.25C278,280.875,276.5,281.25,275.375,282.375L272.75,285L266.6000061035156,283.6499938964844C266.2250061035156,283.57501220703125,265.92498779296875,283.7250061035156,265.7749938964844,284.0249938964844L265.54998779296875,284.3999938964844C265.3999938964844,284.7749938964844,265.4750061035156,285.1499938964844,265.7749938964844,285.375L269.75,288L268.25,290.25L266,290.25L265.25,291L267.5,292.5L269,294.75L269.75,294L269.75,291.75L272,290.25L274.625,294.2250061035156C274.8500061035156,294.5249938964844,275.2250061035156,294.6000061035156,275.6000061035156,294.45001220703125L275.9750061035156,294.29998779296875C276.2749938964844,294.07501220703125,276.42498779296875,293.7749938964844,276.3500061035156,293.3999938964844Z";
 
   function escapeHtml(value) {
@@ -31,6 +36,22 @@ const MapApp = (function() {
 
   function formatNumber(value) {
     return Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
+  }
+
+  function readNearbyPreference() {
+    try {
+      return localStorage.getItem(NEARBY_STORAGE_KEY) !== "false";
+    } catch {
+      return true;
+    }
+  }
+
+  function saveNearbyPreference(value) {
+    try {
+      localStorage.setItem(NEARBY_STORAGE_KEY, value ? "true" : "false");
+    } catch {
+      // Storage can be unavailable (private mode, embedded views); keep the in-memory setting.
+    }
   }
 
   function currentIdent(flight) {
@@ -87,6 +108,16 @@ const MapApp = (function() {
       iconAnchor: [9, 9],
       popupAnchor: [0, -9]
     });
+  }
+
+  function airportIcon(unavailable = false) {
+    if (!airportIconCache) {
+      airportIconCache = {
+        available: createAirportIcon(false),
+        unavailable: createAirportIcon(true)
+      };
+    }
+    return unavailable ? airportIconCache.unavailable : airportIconCache.available;
   }
 
   function createClusterIcon(count) {
@@ -155,19 +186,28 @@ const MapApp = (function() {
       scrollWheelZoom: true,
       worldCopyJump: false,
       preferCanvas: true,
-      fadeAnimation: false,
-      zoomAnimation: false,
-      markerZoomAnimation: false
+      // Leaflet scales tiles and markers with GPU transforms during zoom.
+      // Keeping these animations enabled makes zooming feel smooth; the
+      // expensive parts (retina tiles, marker shadows) are reduced below.
+      fadeAnimation: true,
+      zoomAnimation: true,
+      markerZoomAnimation: true,
+      zoomAnimationThreshold: 4
     });
     map.attributionControl.setPrefix(false);
 
     tileLayer = L.tileLayer(TILE_URL, {
       minZoom: 2,
       maxZoom: 19,
+      maxNativeZoom: 19,
       crossOrigin: true,
-      detectRetina: true,
-      reuseTiles: true,
-      tolerance: 1,
+      // Retina tiles need four times as many requests. Standard tiles are
+      // slightly softer on high-DPI screens but zoom and pan much faster.
+      detectRetina: false,
+      // Let Leaflet keep loading tiles during the zoom animation, and keep a
+      // larger buffer so short pans reuse tiles that are already loaded.
+      updateWhenZooming: true,
+      keepBuffer: 3,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
     }).addTo(map);
 
@@ -184,6 +224,8 @@ const MapApp = (function() {
       disableClusteringAtZoom: 6,
       chunkedLoading: true,
       removeOutsideVisibleBounds: true,
+      animate: true,
+      animateAddingMarkers: false,
       iconCreateFunction: cluster => createClusterIcon(cluster.getChildCount())
     });
     map.addLayer(markersCluster);
@@ -200,6 +242,7 @@ const MapApp = (function() {
       if (map) map.invalidateSize();
     });
 
+    bindMapControls();
     initialized = true;
   }
 
@@ -249,14 +292,22 @@ const MapApp = (function() {
   }
 
   function updatePlaneMarker() {
-    if (!planeMarker) return;
     const airport = airportIndex[currentAirportIdent];
     if (!airport) {
-      planeMarker.setOpacity(0);
+      planePosition = null;
+      if (planeMarker) planeMarker.setOpacity(0);
       return;
     }
-    planeMarker.setLatLng([airport.latitude_deg, airport.longitude_deg]);
+    planePosition = [airport.latitude_deg, airport.longitude_deg];
+    if (!planeMarker) return;
+    planeMarker.setLatLng(planePosition);
     planeMarker.setOpacity(1);
+  }
+
+  function getPlanePosition() {
+    if (planePosition) return { lat: planePosition[0], lng: planePosition[1] };
+    const airport = airportIndex[currentAirportIdent];
+    return airport ? { lat: airport.latitude_deg, lng: airport.longitude_deg } : null;
   }
 
   function setPlaneRotation(degrees) {
@@ -311,7 +362,7 @@ const MapApp = (function() {
       .filter(airport => airport.ident !== origin.ident && airport.active)
       .map(airport => ({
         airport,
-        km: haversineDistance(origin.latitude_deg, origin.longitude_deg, airport.latitude_deg, airport.longitude_deg)
+        km: cachedDistance(origin.latitude_deg, origin.longitude_deg, airport.latitude_deg, airport.longitude_deg)
       }))
       .sort((a, b) => a.km - b.km)
       .slice(0, count);
@@ -429,25 +480,22 @@ const MapApp = (function() {
   function renderAirportMarkers() {
     if (!markersCluster) return;
 
+    updatePlaneMarker();
     markersCluster.clearLayers();
+
     const markers = [];
-    const origin = airportIndex[currentAirportIdent];
-    const originLat = origin?.latitude_deg;
-    const originLon = origin?.longitude_deg;
-    const showNearby = originLat != null && originLon != null;
+    const origin = planePosition;
 
     for (const airport of allAirports) {
       if (airport.ident === currentAirportIdent) continue;
-
-      // Hide airports beyond NEARBY_RADIUS_KM from current location to reduce marker count.
-      if (showNearby) {
-        const km = cachedDistance(originLat, originLon, airport.latitude_deg, airport.longitude_deg);
-        if (km > NEARBY_RADIUS_KM) continue;
+      if (nearbyOnly && origin &&
+          !isWithinRadius(origin[0], origin[1], airport.latitude_deg, airport.longitude_deg, NEARBY_RADIUS_KM)) {
+        continue;
       }
 
       const unavailable = !airport.active || isAirportLocked(airport.ident);
       const marker = L.marker([airport.latitude_deg, airport.longitude_deg], {
-        icon: createAirportIcon(unavailable),
+        icon: airportIcon(unavailable),
         title: `${airport.ident} — ${airport.name || ""}`,
         alt: `${airport.ident} ${airport.name || ""}`,
         keyboard: true,
@@ -466,7 +514,6 @@ const MapApp = (function() {
     }
 
     markersCluster.addLayers(markers);
-    updatePlaneMarker();
   }
 
   function resetView() {
@@ -479,6 +526,48 @@ const MapApp = (function() {
       map.setView([20, 20], 3, { animate: false });
     }
     renderArcs();
+  }
+
+  function recenter() {
+    if (!map) return;
+    const position = getPlanePosition();
+    if (!position) {
+      resetView();
+      return;
+    }
+    map.closePopup();
+    map.setView([position.lat, position.lng], Math.max(map.getZoom(), RECENTER_ZOOM), { animate: true });
+    renderArcs();
+  }
+
+  function syncNearbyControl() {
+    const button = document.getElementById("toggle-nearby");
+    if (!button) return;
+    button.setAttribute("aria-checked", nearbyOnly ? "true" : "false");
+    button.title = nearbyOnly
+      ? `Showing airports within ${formatNumber(NEARBY_RADIUS_KM)} km of the plane · click to show all`
+      : "Showing all airports · click to hide airports far from the plane";
+  }
+
+  function setNearbyOnly(value) {
+    nearbyOnly = Boolean(value);
+    saveNearbyPreference(nearbyOnly);
+    syncNearbyControl();
+    if (initialized) {
+      renderAirportMarkers();
+      map?.closePopup();
+    }
+  }
+
+  function bindMapControls() {
+    if (controlsBound) return;
+    controlsBound = true;
+    nearbyOnly = readNearbyPreference();
+    syncNearbyControl();
+    document.getElementById("toggle-nearby")?.addEventListener("click", () => {
+      setNearbyOnly(!nearbyOnly);
+    });
+    document.getElementById("recenter-map")?.addEventListener("click", recenter);
   }
 
   function setAirportMarkersVisible(visible) {
@@ -590,7 +679,8 @@ const MapApp = (function() {
         const points = arcPoints(from, to);
         projected = points.map(point => map.project(point, 0));
         flightLayer = buildFlightRoute(from, to, points);
-        planeMarker.setLatLng([from.latitude_deg, from.longitude_deg]);
+        planePosition = [from.latitude_deg, from.longitude_deg];
+        planeMarker.setLatLng(planePosition);
         planeMarker.setOpacity(1);
         setPlaneRotation(pathHeading(projected, 0));
       }
@@ -601,7 +691,9 @@ const MapApp = (function() {
       function frame(now) {
         const progress = duration === 0 ? 1 : Math.min(1, (now - started) / duration);
         if (draw) {
-          planeMarker.setLatLng(map.unproject(pathPoint(projected, progress), 0));
+          const point = map.unproject(pathPoint(projected, progress), 0);
+          planePosition = [point.lat, point.lng];
+          planeMarker.setLatLng(point);
           setPlaneRotation(pathHeading(projected, progress));
         }
         if (typeof onProgress === "function") onProgress(progress);
@@ -720,15 +812,7 @@ const MapApp = (function() {
 
   const distanceCache = new Map();
 
-  function cachedDistance(lat1, lon1, lat2, lon2) {
-    const key = lat1.toFixed(4) + "," + lon1.toFixed(4) + "|" + lat2.toFixed(4) + "," + lon2.toFixed(4);
-    let cached = distanceCache.get(key);
-    if (cached === undefined) {
-      cached = haversineDistance(lat1, lon1, lat2, lon2);
-      distanceCache.set(key, cached);
-    }
-    return cached;
-  }
+  function haversineDistance(lat1, lon1, lat2, lon2) {
     const R = 6371;
     const toRad = deg => deg * Math.PI / 180;
     const dLat = toRad(lat2 - lat1);
@@ -740,12 +824,34 @@ const MapApp = (function() {
     return Math.round(R * c * 100) / 100;
   }
 
+  function cachedDistance(lat1, lon1, lat2, lon2) {
+    const key = lat1.toFixed(4) + "," + lon1.toFixed(4) + "|" + lat2.toFixed(4) + "," + lon2.toFixed(4);
+    let cached = distanceCache.get(key);
+    if (cached === undefined) {
+      cached = haversineDistance(lat1, lon1, lat2, lon2);
+      distanceCache.set(key, cached);
+    }
+    return cached;
+  }
+
+  // Cheap bounding-box check before running the haversine formula for each
+  // airport. Most airports are rejected with simple arithmetic.
+  function isWithinRadius(originLat, originLon, lat, lon, radiusKm) {
+    if (![originLat, originLon, lat, lon, radiusKm].every(Number.isFinite)) return false;
+    if (Math.abs(lat - originLat) * 111.2 > radiusKm) return false;
+    const lonDelta = Math.abs((((lon - originLon) % 360) + 540) % 360 - 180);
+    const lonScale = Math.max(0.01, Math.cos(originLat * Math.PI / 180));
+    if (lonDelta * 111.2 * lonScale > radiusKm) return false;
+    return cachedDistance(originLat, originLon, lat, lon) <= radiusKm;
+  }
+
   return {
     show,
     setFlight,
     previewRoute,
     clearRoute,
     resetView,
+    recenter,
     fitWorld: resetView,
     focusAirport,
     closePopup,
@@ -754,11 +860,14 @@ const MapApp = (function() {
     animateFlight,
     getAirport,
     getAirports,
+    getPlanePosition,
     getView,
     airportName,
     airportCode,
     airportMeta,
     isAirportLocked,
+    setNearbyOnly,
+    isNearbyOnly: () => nearbyOnly,
     haversineDistance,
     clearDistanceCache: () => distanceCache.clear()
   };

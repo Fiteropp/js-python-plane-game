@@ -404,6 +404,37 @@ small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
 }
 .menu-button:hover { background: #fafafa; }
+
+.map-controls {
+  position: absolute;
+  z-index: 1000;
+  right: 12px;
+  bottom: 30px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.map-control {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 13px;
+  background: #fff;
+  color: var(--text-primary);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+.map-control:hover { background: #fafafa; }
+.map-control svg { width: 20px; height: 20px; }
+#toggle-nearby[aria-checked="true"] {
+  background: var(--accent-blue);
+  color: #fff;
+}
+#toggle-nearby[aria-checked="true"]:hover { background: var(--accent-blue-hover); }
+
 .time-pill {
   position: absolute;
   z-index: 1000;
@@ -735,6 +766,8 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
 .airport-marker-icon:hover svg { transform: scale(1.4); transform-origin: center; }
 .airport-marker-icon svg,
 .airport-cluster-icon svg { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.28)); transition: transform 0.12s ease; }
+
+.leaflet-zoom-anim .airport-marker-icon svg { filter: none; }
 .plane-marker-icon svg { filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.16)); }
 .plane-marker-icon > svg { transform-origin: 50% 50%; }
 .leaflet-tooltip.airport-tooltip {

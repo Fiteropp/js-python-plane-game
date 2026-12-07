@@ -1,6 +1,6 @@
-// Bump this version whenever shell files change so the new worker installs a
+// !!! Bump this version whenever shell files change so the new worker installs a
 // fresh cache and old caches are removed on activation.
-const CACHE_NAME = 'plane-survival-shell-v4';
+const CACHE_NAME = 'plane-survival-shell-v6';
 const TILE_CACHE_NAME = 'plane-survival-tile-cache-v1';
 const MAX_TILES = 500;
 const CACHE_DURATION = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -59,8 +59,7 @@ async function cacheTile(request, response) {
   headers.set('sw-cached-at', Date.now().toString());
   headers.set('sw-cache-ttl', CACHE_DURATION.toString());
 
-  // Build the cached copy from a clone so the original response body stays
-  // intact for the page.
+  // Build the cached copy from a clone
   const cachedResponse = new Response(response.clone().body, {
     status: response.status,
     statusText: response.statusText,
@@ -146,8 +145,6 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         const cache = await caches.open(CACHE_NAME);
         try {
-          // Bypass the HTTP cache so shell files always refresh from the
-          // server when online; the Cache Storage copy remains the fallback.
           const response = await fetch(request, { cache: 'no-store' });
           if (response.ok) cache.put(request, response.clone());
           return response;

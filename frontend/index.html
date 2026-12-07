@@ -132,6 +132,24 @@
           <span id="game-speed-display" class="speed-chip">×1000</span>
         </div>
         <div id="map-status" class="map-status" role="status" hidden></div>
+
+        <div class="map-controls" role="group" aria-label="Map controls">
+          <button id="toggle-nearby" class="map-control" type="button" role="switch" aria-checked="true"
+                  aria-label="Only show nearby airports" title="Only show airports near the plane">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/>
+              <circle cx="12" cy="12" r="4.5"/>
+              <path d="M12 12l6-6"/>
+            </svg>
+          </button>
+          <button id="recenter-map" class="map-control" type="button"
+                  aria-label="Recentre map on the plane" title="Recentre on plane">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+            </svg>
+          </button>
+        </div>
       </div>
 
       <div class="hud" aria-label="Flight status">

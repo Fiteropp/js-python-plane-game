@@ -1,10 +1,9 @@
-import math
+import re
 import uuid
 from decimal import Decimal, InvalidOperation
 
 import pymysql
 from extensions import get_db
-from flight_fuel_calc.flight_distance import Fuel_consumption
 from flask import Blueprint, current_app, jsonify, request
 from services.actions import (
     ActionError,
@@ -14,6 +13,7 @@ from services.actions import (
     rollback_action,
     save_action,
 )
+from services.flights import fly
 from utils.account_keygen import generate_and_hash_key, key_prefix, normalise_key, verify_key
 
 games_bp = Blueprint("games", __name__)
@@ -307,128 +307,6 @@ def _plane_for_update(cursor, game_id):
     return plane
 
 
-def _airport(cursor, ident):
-    cursor.execute(
-        "SELECT ident, name, latitude_deg, longitude_deg FROM airport WHERE ident = %s",
-        (ident,),
-    )
-    return cursor.fetchone()
-
-
-def _active_airport(cursor, ident):
-    cursor.execute(
-        "SELECT is_active FROM playable_airport WHERE airport_ident = %s",
-        (ident,),
-    )
-    row = cursor.fetchone()
-    return bool(row and row["is_active"])
-
-
-def _apply_fly(cursor, game, params):
-    destination_ident = params.get("destination_ident")
-    if not isinstance(destination_ident, str) or not destination_ident.strip():
-        raise ActionError("INVALID_INPUT", "destination_ident is required.", 422)
-    destination_ident = destination_ident.strip().upper()
-    origin_ident = game["location"]
-    if destination_ident == origin_ident:
-        raise ActionError("INVALID_INPUT", "Choose a different destination airport.", 422)
-
-    origin = _airport(cursor, origin_ident)
-    destination = _airport(cursor, destination_ident)
-    if destination is None or origin is None:
-        raise ActionError("AIRPORT_NOT_FOUND", "Destination airport was not found.", 404)
-    if not _active_airport(cursor, destination_ident):
-        raise ActionError("ROUTE_UNAVAILABLE", "This airport is closed to flights.", 409)
-
-    plane = _plane_for_update(cursor, game["id"])
-    condition = float(plane["condition_pct"])
-    if condition <= 0:
-        raise ActionError("AIRCRAFT_DESTROYED", "The aircraft cannot fly.", 409)
-
-    speed = float(plane["speed_kmh"])
-    estimate = Fuel_consumption(
-        origin,
-        destination,
-        float(plane["fuel"]),
-        float(plane["fuel_capacity"]),
-        float(plane["fuel_burn_per_km"]),
-        condition,
-        normal_speed=speed,
-        damaged_speed=speed * 0.8,
-    ).fuel()
-
-    distance = float(estimate["distance"])
-    if distance < 50:
-        raise ActionError("ROUTE_UNAVAILABLE", "Flights must be at least 50 km.", 409)
-    if not estimate["can_depart"]:
-        raise ActionError(
-            "INSUFFICIENT_FUEL",
-            "Not enough fuel for this flight.",
-            409,
-        )
-
-    wear = round((1 + distance / 200) * 100) / 100
-    condition_after = max(0.0, round(condition - wear, 2))
-    flight_minutes = max(1, math.ceil(distance / max(float(estimate["speed"]), 1.0) * 60))
-    new_game_time = _game_time(cursor, game) + flight_minutes
-    destroyed = condition_after <= 0.0
-
-    cursor.execute(
-        """
-        UPDATE plane
-        SET fuel = %s, condition_pct = %s, total_flight_time = total_flight_time + %s,
-            total_distance_km = total_distance_km + %s, status = %s
-        WHERE game_id = %s
-        """,
-        (
-            estimate["fuel_remaining"],
-            condition_after,
-            flight_minutes,
-            distance,
-            "destroyed" if destroyed else "active",
-            game["id"],
-        ),
-    )
-    cursor.execute(
-        """
-        UPDATE game
-        SET location = %s, game_time = %s, status = %s, end_reason = %s
-        WHERE id = %s
-        """,
-        (
-            destination_ident,
-            new_game_time,
-            "lost" if destroyed else "active",
-            "aircraft_destroyed" if destroyed else None,
-            game["id"],
-        ),
-    )
-    cursor.execute(
-        "UPDATE airport_visit SET departed_at_game_time = %s "
-        "WHERE game_id = %s AND departed_at_game_time IS NULL",
-        (_game_time(cursor, game), game["id"]),
-    )
-    cursor.execute(
-        "SELECT COALESCE(MAX(sequence_no), 0) AS last_seq FROM airport_visit WHERE game_id = %s",
-        (game["id"],),
-    )
-    last_seq = cursor.fetchone()["last_seq"]
-    cursor.execute(
-        "INSERT INTO airport_visit (game_id, airport_ident, sequence_no, arrived_at_game_time) "
-        "VALUES (%s, %s, %s, %s)",
-        (game["id"], destination_ident, int(last_seq) + 1, new_game_time),
-    )
-
-    return {
-        "destination_ident": destination_ident,
-        "distance_km": distance,
-        "fuel_used": estimate["fuel_required"],
-        "condition_loss": wear,
-        "flight_minutes": flight_minutes,
-        "destroyed": destroyed,
-    }
-
-
 def _apply_fuel_trade(cursor, game, params):
     direction = params.get("direction", "buy")
     if direction not in ("buy", "sell"):
@@ -578,7 +456,7 @@ def _apply_wait(cursor, game, params):
 
 
 COMMAND_HANDLERS = {
-    "fly": _apply_fly,
+    "fly": fly,
     "refuel": _apply_refuel,
     "trade_fuel": _apply_fuel_trade,
     "service": _apply_service,
@@ -848,6 +726,7 @@ def get_game(game_id):
     try:
         conn = get_db()
         with conn.cursor() as cursor:
+            _authorize_game(cursor, canonical_id)
             state = _session_state(cursor, canonical_id)
         if state is None:
             return jsonify({"error": "game session not found"}), 404
@@ -867,6 +746,9 @@ def game_command(game_id):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "request body must be a JSON object"}), 400
+    required_fields = {"command_id", "type", "params", "expected_version"}
+    if set(data) != required_fields:
+        return jsonify({"error": "Command requires command_id, type, params and expected_version."}), 400
 
     command_id = data.get("command_id")
     expected_version = data.get("expected_version")
@@ -876,6 +758,13 @@ def game_command(game_id):
     handler = COMMAND_HANDLERS.get(command_type) if isinstance(command_type, str) else None
     if handler is None:
         return jsonify({"error": "unsupported action type", "code": "INVALID_COMMAND"}), 422
+    if command_type == "fly" and (
+        not isinstance(params, dict)
+        or set(params) != {"destination_ident"}
+        or not isinstance(params["destination_ident"], str)
+        or not re.fullmatch(r"[A-Za-z0-9_-]{1,8}", params["destination_ident"])
+    ):
+        return jsonify({"error": "A valid destination_ident is required."}), 400
 
     conn = None
     try:

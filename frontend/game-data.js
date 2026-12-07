@@ -128,6 +128,7 @@ function fromServer(state) {
     cargo_capacity: Number(plane.cargo_capacity ?? 0),
     game_time: Number(state.game_time ?? 0),
     state_version: Number(state.state_version ?? 1),
+    airport_access: state.airport_access || [],
     market: state.market || null,
     end_reason: state.end_reason || null
   };
@@ -192,11 +193,11 @@ async function deleteFlight(gameId) {
   await apiRequest("/api/v1/games/" + encodeURIComponent(gameId), { method: "DELETE" });
 }
 
-async function sendCommand(flight, type, params = {}) {
+async function sendCommand(flight, type, params = {}, expectedVersion, commandId) {
   if (!flight?.id) throw new Error("No active flight.");
   const body = {
-    command_id: newId(),
-    expected_version: Number(flight.state_version) || 1,
+    command_id: commandId || newId(),
+    expected_version: Number(expectedVersion ?? flight.state_version) || 1,
     type,
     params
   };

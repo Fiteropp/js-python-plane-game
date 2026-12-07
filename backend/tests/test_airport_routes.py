@@ -61,11 +61,14 @@ class AirportRoutesTest(unittest.TestCase):
         self.sql.execute("INSERT INTO plane VALUES (?, 100, 200, 0.1, 100, 300, 'active')", (GAME_ID,))
         self.mock = patch("routes.airports.get_db", return_value=self.database)
         self.mock.start()
+        self.auth_mock = patch("routes.airports._authorize_game")
+        self.auth_mock.start()
         self.client = create_app().test_client()
         self.url = "/api/v1/games/" + GAME_ID + "/routes"
 
     def tearDown(self):
         self.mock.stop()
+        self.auth_mock.stop()
         self.sql.close()
 
     def test_database_catalog_and_preview(self):

@@ -16,7 +16,7 @@ from services.actions import ActionError, save_action
 
 
 @unittest.skipUnless(os.environ.get("TEST_DB_PORT"), "Set TEST_DB_PORT to a test MariaDB server.")
-class ActionTests(unittest.TestCase):
+class GameTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.settings = {
@@ -74,6 +74,8 @@ class ActionTests(unittest.TestCase):
         response = self.client.post("/api/v1/games", json={"username": "Test pilot"}, headers={"Idempotency-Key": self.game_id})
         self.assertEqual(response.status_code, 201)
         self.initial = response.json
+        self.auth_headers = {"Authorization": "Bearer " + self.initial["plain_key"]}
+        self.client.environ_base["HTTP_AUTHORIZATION"] = self.auth_headers["Authorization"]
         # The creation response carries one-off fields (username/plain_key) that
         # GET /games/<id> does not return.
         self.initial_state = {key: value for key, value in self.initial.items() if key not in {"username", "plain_key"}}
@@ -81,6 +83,8 @@ class ActionTests(unittest.TestCase):
     def state(self):
         return self.client.get("/api/v1/games/" + self.game_id).json
 
+
+class ActionTests(GameTestCase):
     def run_action(self, command_id, action, params=None, version=1, kind="fly"):
         connection = pymysql.connect(**self.settings)
         try:

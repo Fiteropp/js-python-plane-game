@@ -1,6 +1,6 @@
 import re
 import uuid
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_FLOOR, ROUND_HALF_UP
 
 import pymysql
 from extensions import get_db
@@ -309,6 +309,8 @@ def _plane_for_update(cursor, game_id):
 
 
 def _apply_fuel_trade(cursor, game, params):
+    if set(params) - {"direction", "litres", "quantity"} or ("litres" in params and "quantity" in params):
+        raise ActionError("INVALID_INPUT", "Provide one fuel quantity and a direction.", 422)
     direction = params.get("direction", "buy")
     if direction not in ("buy", "sell"):
         raise ActionError("INVALID_INPUT", "direction must be buy or sell.", 422)
@@ -329,13 +331,14 @@ def _apply_fuel_trade(cursor, game, params):
     unit_price = Decimal(str(market["fuel_buy_price"] if direction == "buy" else market["fuel_sell_price"]))
 
     requested = params.get("litres", params.get("quantity"))
-    if requested is None or requested == "full":
-        quantity = capacity - fuel if direction == "buy" else fuel
+    if requested == "full":
+        available = capacity - fuel if direction == "buy" else fuel
+        quantity = available.to_integral_value(rounding=ROUND_FLOOR)
     else:
         quantity = _decimal_param(requested, "litres")
 
-    if quantity <= 0:
-        raise ActionError("INVALID_INPUT", "Quantity must be greater than zero.", 422)
+    if quantity <= 0 or quantity != quantity.to_integral_value():
+        raise ActionError("INVALID_INPUT", "Quantity must be a positive whole number of litres.", 422)
     if direction == "buy" and quantity > capacity - fuel:
         raise ActionError(
             "TANK_CAPACITY",
@@ -345,7 +348,7 @@ def _apply_fuel_trade(cursor, game, params):
     if direction == "sell" and quantity > fuel:
         raise ActionError("INSUFFICIENT_FUEL", "Not enough fuel to sell.", 409)
 
-    total_price = (quantity * unit_price).quantize(Decimal("0.01"))
+    total_price = (quantity * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     if direction == "buy" and total_price > money:
         raise ActionError("INSUFFICIENT_FUNDS", "Not enough credits for this fuel purchase.", 409)
 

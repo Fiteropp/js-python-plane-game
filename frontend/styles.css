@@ -749,6 +749,8 @@ small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12
   transition: width 0.25s ease;
 }
 .meter-green span { background: var(--green-fill); }
+.fuel-card:has(#active-delivery) { overflow-y: auto; }
+#active-delivery { overflow-wrap: anywhere; }
 .event-list { display: flex; flex-direction: column; }
 .event-list li {
   display: flex;

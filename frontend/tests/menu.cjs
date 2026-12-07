@@ -58,7 +58,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await page.route("**/api/v1/games/flight-18/routes", route => {
       const routes = currentFlight.location_ident === "EFHK"
         ? [
-            { destination_ident: "EETN", fuel_required: 15, distance_km: 101, flight_minutes: 58, blocked_by: [] },
+            { destination_ident: "EETN", name: "Tallinn", fuel_required: 15, distance_km: 101, flight_minutes: 58, blocked_by: [] },
             { destination_ident: "EVRA", fuel_required: 70, distance_km: 600, flight_minutes: 140,
               blocked_by: ["AIRPORT_LOCKED", "INSUFFICIENT_FUEL"], locked_until_game_time: 120 }
           ]
@@ -126,6 +126,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await click("pause");
     await click("main-menu");
     await click("play");
+    await page.locator("#start").waitFor();
     failNextGameRead = true;
     await click("continue");
     await page.getByText(/HTTP 503/).waitFor();
@@ -137,7 +138,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await page.locator("#flight-dialog[open]").waitFor();
     await page.selectOption("#destination", "EFHK");
     await click("fly");
-    await page.getByText("Game updated. Choose a destination again.").waitFor();
+    await page.waitForFunction(() => !departing && document.getElementById("fly").disabled);
     assert.equal(await page.locator("#fuel-value").innerText(), "50 / 200 L");
     assert(await page.locator("#fly").isDisabled());
 

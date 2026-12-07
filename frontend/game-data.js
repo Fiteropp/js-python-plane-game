@@ -3,6 +3,7 @@
 const localKey = "plane-survival.menu.v1";
 const recentKey = "plane-survival.recent-flight";
 const accountKey = "plane-survival.account.v1";
+const pendingGameKey = "plane-survival.pending-game";
 const read = key => JSON.parse(localStorage.getItem(key) || "null");
 const newId = () => globalThis.crypto?.randomUUID?.() ||
   "local-" + Date.now() + "-" + Math.random().toString(16).slice(2);
@@ -105,6 +106,12 @@ function fromLocal(state) {
 }
 
 function fromServer(state) {
+  if (!state?.id || !state.location_ident || !["active", "won", "lost"].includes(state.status) ||
+      [state.money, state.reputation, state.game_time, state.state_version, state.plane?.fuel,
+        state.plane?.fuel_capacity, state.plane?.condition_pct].some(value =>
+        value == null || !Number.isFinite(Number(value)))) {
+    throw new Error("Incomplete flight data from the server.");
+  }
   const plane = state.plane || {};
   return {
     id: state.id,
@@ -129,6 +136,7 @@ function fromServer(state) {
     game_time: Number(state.game_time ?? 0),
     state_version: Number(state.state_version ?? 1),
     airport_access: state.airport_access || [],
+    active_delivery: state.active_delivery || null,
     market: state.market || null,
     end_reason: state.end_reason || null
   };
@@ -163,12 +171,17 @@ async function listGames() {
 
 async function startFlight() {
   if (!readAccount()) throw new Error("Claim a username before starting a flight.");
+  const pendingKey = pendingGameKey + ":" + readAccount().username;
+  const commandId = localStorage.getItem(pendingKey) || newId();
+  localStorage.setItem(pendingKey, commandId);
   const state = await apiRequest("/api/v1/games", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "Idempotency-Key": newId() },
+    headers: { "Content-Type": "application/json", "Idempotency-Key": commandId },
     body: JSON.stringify({})
   });
-  return saveServerState(state);
+  const saved = saveServerState(state);
+  localStorage.removeItem(pendingKey);
+  return saved;
 }
 
 async function resumeFlight({ silent = false } = {}) {

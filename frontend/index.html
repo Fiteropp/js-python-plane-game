@@ -37,6 +37,15 @@
       </div>
     </section>
     <section id="start" hidden>
+      <div class="pilot-strip">
+        <span class="eyebrow">PILOT</span>
+        <div class="pilot-copy">
+          <strong id="pilot-name">Not signed in</strong>
+          <small id="pilot-detail">Claim a username to save progress in the database.</small>
+        </div>
+        <button id="open-claim" class="link-button" type="button">Claim username</button>
+        <button id="sign-out" class="link-button" type="button" hidden>Sign out</button>
+      </div>
       <h2>Saved Flight</h2>
       <div class="card horizontal">
         <svg class="row-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7.25"/><path d="M10 5.75V10l3 1.75"/></svg>
@@ -57,6 +66,61 @@
       <div class="actions"><button id="start-over" class="text-button">Start Over...</button><button id="new" class="blue">Start New Flight</button></div>
       <p id="message" role="status"></p>
     </section>
+
+    <section id="claim" hidden>
+      <div class="claim-wrap">
+        <h2 class="claim-heading">Claim your callsign</h2>
+        <p class="claim-subtitle">Register a pilot name or restore progress with a recovery key.</p>
+        <div class="card claim-card">
+          <label for="username">Username</label>
+          <input id="username" type="text" autocomplete="username" maxlength="20"
+                 placeholder="skyhawk_den" spellcheck="false">
+          <div class="claim-hint-row">
+            <span class="claim-hint">3–20 characters · letters, numbers and underscores</span>
+            <span id="username-status" class="username-status" role="status"></span>
+          </div>
+          <button id="claim-username" class="blue claim-button" type="button">Claim Username</button>
+          <div class="claim-divider"><span>or restore an existing pilot</span></div>
+          <label for="recovery-key">Recovery key</label>
+          <input id="recovery-key" type="text" autocomplete="off" spellcheck="false"
+                 placeholder="PS-XXXX-XXXX-XXXX">
+          <p class="claim-hint">Paste the key you received when you claimed your username.</p>
+          <button id="load-progress" class="blue secondary claim-button" type="button">Load Progress</button>
+        </div>
+        <div class="claim-callout">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M12 8h.01M11 12h1v4h1"/>
+          </svg>
+          <p>Your recovery key is shown once after claiming. Keep it safe — it restores and syncs your progress on any device.</p>
+        </div>
+        <p id="claim-message" role="status"></p>
+      </div>
+    </section>
+
+    <dialog id="recovery-key-dialog" class="overlay recovery-overlay" aria-labelledby="recovery-title">
+      <div class="overlay-header">
+        <h2 id="recovery-title">Username claimed!</h2>
+        <button class="icon-button" data-close="recovery-key-dialog" aria-label="Close">×</button>
+      </div>
+      <div class="overlay-body recovery-body">
+        <p id="recovery-welcome">Welcome. Your pilot profile is ready.</p>
+        <span class="eyebrow">YOUR RECOVERY KEY</span>
+        <code id="recovery-key-value" class="recovery-key">PS-XXXX-XXXX-XXXX</code>
+        <div class="recovery-copy-row">
+          <button id="copy-recovery-key" class="btn" type="button">Copy key</button>
+          <span id="copy-key-status" class="claim-hint" role="status"></span>
+        </div>
+        <div class="recovery-warning">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l9 16H3L12 3z"/>
+            <path d="M12 9v4M12 16h.01"/>
+          </svg>
+          <span>Save this key. It is the only way to recover or sync your progress.</span>
+        </div>
+        <button id="recovery-continue" class="blue recovery-continue" type="button">Continue to Game</button>
+      </div>
+    </dialog>
 
     <section id="game" hidden aria-label="Game screen">
       <div class="game-map">

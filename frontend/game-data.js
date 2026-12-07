@@ -2,14 +2,83 @@
 
 const localKey = "plane-survival.menu.v1";
 const recentKey = "plane-survival.recent-flight";
+const accountKey = "plane-survival.account.v1";
 const read = key => JSON.parse(localStorage.getItem(key) || "null");
+const newId = () => globalThis.crypto?.randomUUID?.() ||
+  "local-" + Date.now() + "-" + Math.random().toString(16).slice(2);
 
-function lastFlight() {
-  const recent = read(recentKey);
-  if (recent?.flight) return recent;
-  const previous = read(localKey)?.games?.[0];
-  return previous ? { source: "local", flight: fromLocal(previous) } : null;
+/* ------------------------------------------------------------------ */
+/* Pilot account                                                        */
+/* ------------------------------------------------------------------ */
+
+function readAccount() {
+  const account = read(accountKey);
+  return account?.username && account?.playerKey ? account : null;
 }
+
+function saveAccount(username, playerKey) {
+  const account = { username, playerKey };
+  localStorage.setItem(accountKey, JSON.stringify(account));
+  return account;
+}
+
+function clearAccount() {
+  localStorage.removeItem(accountKey);
+}
+
+function authHeaders() {
+  const account = readAccount();
+  return account ? { Authorization: "Bearer " + account.playerKey } : {};
+}
+
+async function apiRequest(path, options = {}) {
+  const headers = { ...(options.headers || {}), ...authHeaders() };
+  const response = await fetch(path, { ...options, headers });
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    // Some responses (204, HTML error pages) have no JSON body.
+  }
+  if (!response.ok) {
+    const error = new Error(data?.error || data?.message || "Request failed (HTTP " + response.status + ").");
+    error.status = response.status;
+    error.code = data?.code;
+    error.data = data;
+    throw error;
+  }
+  return data;
+}
+
+async function checkUsername(username) {
+  const query = new URLSearchParams({ username });
+  return apiRequest("/api/account/check_username?" + query.toString());
+}
+
+async function registerUsername(username) {
+  const data = await apiRequest("/api/account/register_username", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username })
+  });
+  saveAccount(data.username, data.plain_key);
+  return data;
+}
+
+async function verifyPlayerKey(playerKey) {
+  const key = String(playerKey || "").trim();
+  const data = await apiRequest("/api/account/verify_key", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ player_key: key })
+  });
+  saveAccount(data.username, key);
+  return data;
+}
+
+/* ------------------------------------------------------------------ */
+/* Game state                                                          */
+/* ------------------------------------------------------------------ */
 
 function fromLocal(state) {
   const plane = state.plane || {};
@@ -29,8 +98,52 @@ function fromLocal(state) {
     fuel_burn_per_km: Number(plane.fuel_burn_per_km ?? state.fuel_burn_per_km ?? 0.1),
     speed_kmh: Number(plane.speed_kmh ?? state.speed_kmh ?? 220),
     cargo_capacity: Number(plane.cargo_capacity ?? state.cargo_capacity ?? 0),
-    game_time: Number(state.game_time ?? 0)
+    game_time: Number(state.game_time ?? 0),
+    state_version: Number(state.state_version ?? 1),
+    end_reason: state.end_reason || null
   };
+}
+
+function fromServer(state) {
+  const plane = state.plane || {};
+  return {
+    id: state.id,
+    name: state.name || "New flight",
+    location: {
+      ident: state.location_ident || "EFHK",
+      name: state.location_name || null
+    },
+    aircraft: {
+      name: state.aircraft?.name || plane.name || "Starter aircraft",
+      manufacturer: state.aircraft?.manufacturer || null
+    },
+    status: state.status || "active",
+    money: Number(state.money ?? 0),
+    reputation: Number(state.reputation ?? 0),
+    fuel: Number(plane.fuel ?? 0),
+    fuel_capacity: Number(plane.fuel_capacity ?? 0),
+    aircraft_condition: Number(plane.condition_pct ?? 0),
+    fuel_burn_per_km: Number(plane.fuel_burn_per_km ?? 0.1),
+    speed_kmh: Number(plane.speed_kmh ?? 220),
+    cargo_capacity: Number(plane.cargo_capacity ?? 0),
+    game_time: Number(state.game_time ?? 0),
+    state_version: Number(state.state_version ?? 1),
+    market: state.market || null,
+    end_reason: state.end_reason || null
+  };
+}
+
+function lastLocalFlight() {
+  const recent = read(recentKey);
+  if (recent?.flight) return recent;
+  const previous = read(localKey)?.games?.[0];
+  return previous ? { source: "local", flight: fromLocal(previous) } : null;
+}
+
+function lastFlight() {
+  const recent = read(recentKey);
+  if (recent?.flight) return recent;
+  return lastLocalFlight();
 }
 
 function saveFlight(source, flight) {
@@ -39,39 +152,65 @@ function saveFlight(source, flight) {
   return saved;
 }
 
-// Server-side gameplay commands are not available yet, so flights are played
-// and stored on this device. fromLocal() normalizes either state shape.
-const newId = () => globalThis.crypto?.randomUUID?.() ||
-  "local-" + Date.now() + "-" + Math.random().toString(16).slice(2);
-
-async function startFlight() {
-  const localSaves = read(localKey) || { version: 1, games: [] };
-  const game = {
-    game_id: newId(),
-    name: "New flight",
-    location_ident: "EFHK",
-    status: "active",
-    money: 1000,
-    reputation: 20,
-    game_time: 0,
-    aircraft: { name: "Starter aircraft" },
-    plane: {
-      fuel: 100,
-      fuel_capacity: 200,
-      condition_pct: 100,
-      fuel_burn_per_km: 0.1,
-      speed_kmh: 220,
-      cargo_capacity: 4200
-    }
-  };
-  localSaves.games.unshift(game);
-  localStorage.setItem(localKey, JSON.stringify(localSaves));
-  return saveFlight("local", fromLocal(game));
+function saveServerState(state) {
+  return saveFlight("server", fromServer(state));
 }
 
-async function resumeFlight() {
-  const saved = lastFlight();
-  if (!saved) throw new Error("No saved flight on this device.");
-  if (saved.source === "local") return saved;
-  return saveFlight("local", fromLocal(saved.flight));
+async function listGames() {
+  return apiRequest("/api/v1/games");
+}
+
+async function startFlight() {
+  if (!readAccount()) throw new Error("Claim a username before starting a flight.");
+  const state = await apiRequest("/api/v1/games", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": newId() },
+    body: JSON.stringify({})
+  });
+  return saveServerState(state);
+}
+
+async function resumeFlight({ silent = false } = {}) {
+  if (!readAccount()) {
+    const local = lastLocalFlight();
+    if (local) return local;
+    throw new Error("Claim a username before starting a flight.");
+  }
+
+  const games = await listGames();
+  const game = games.find(item => item.status === "active") || games[0];
+  if (!game) {
+    if (silent) return null;
+    throw new Error("No saved flight for this pilot yet.");
+  }
+  const state = await apiRequest("/api/v1/games/" + encodeURIComponent(game.id));
+  return saveServerState(state);
+}
+
+async function deleteFlight(gameId) {
+  if (!gameId) return;
+  await apiRequest("/api/v1/games/" + encodeURIComponent(gameId), { method: "DELETE" });
+}
+
+async function sendCommand(flight, type, params = {}) {
+  if (!flight?.id) throw new Error("No active flight.");
+  const body = {
+    command_id: newId(),
+    expected_version: Number(flight.state_version) || 1,
+    type,
+    params
+  };
+  const data = await apiRequest(
+    "/api/v1/games/" + encodeURIComponent(flight.id) + "/commands",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  );
+  return {
+    saved: saveServerState(data.state),
+    state: data.state,
+    result: data.result
+  };
 }

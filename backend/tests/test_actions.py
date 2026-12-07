@@ -71,12 +71,15 @@ class ActionTests(unittest.TestCase):
     def setUp(self):
         self.client = self.app.test_client()
         self.game_id = str(uuid.uuid4())
-        response = self.client.post("/api/games", json={"username": "Test pilot"}, headers={"Idempotency-Key": self.game_id})
+        response = self.client.post("/api/v1/games", json={"username": "Test pilot"}, headers={"Idempotency-Key": self.game_id})
         self.assertEqual(response.status_code, 201)
         self.initial = response.json
+        # The creation response carries one-off fields (username/plain_key) that
+        # GET /games/<id> does not return.
+        self.initial_state = {key: value for key, value in self.initial.items() if key not in {"username", "plain_key"}}
 
     def state(self):
-        return self.client.get("/api/games/" + self.game_id).json
+        return self.client.get("/api/v1/games/" + self.game_id).json
 
     def run_action(self, command_id, action, params=None, version=1, kind="fly"):
         connection = pymysql.connect(**self.settings)
@@ -92,22 +95,22 @@ class ActionTests(unittest.TestCase):
 
     def test_creation_retry_returns_original_response(self):
         self.run_action("flight_one", self.flight)
-        response = self.client.post("/api/games", json={"username": "Test pilot"}, headers={"Idempotency-Key": self.game_id})
+        response = self.client.post("/api/v1/games", json={"username": "Test pilot"}, headers={"Idempotency-Key": self.game_id})
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json, self.initial)
-        response = self.client.post("/api/games", json={"username": "Different name"}, headers={"Idempotency-Key": self.game_id})
+        response = self.client.post("/api/v1/games", json={"username": "Different name"}, headers={"Idempotency-Key": self.game_id})
         self.assertEqual(response.status_code, 409)
 
     def test_flight_saved_and_replayed_after_other_action(self):
         first = self.run_action("flight_one", self.flight)
-        self.assertEqual(first["state"]["fuel"], self.initial["fuel"] - 15)
-        self.assertEqual(first["state"]["location"]["ident"], "EETN")
+        self.assertEqual(first["state"]["plane"]["fuel"], self.initial["plane"]["fuel"] - 15)
+        self.assertEqual(first["state"]["location_ident"], "EETN")
         self.assertEqual(first["state"]["game_time"], 50)
         self.assertEqual(first["state"]["state_version"], 2)
         self.run_action("flight_two", self.flight, version=2)
         replay = self.run_action("flight_one", lambda *args: self.fail("Repeated action executed"))
         self.assertEqual(first, replay)
-        self.assertEqual(self.state()["fuel"], self.initial["fuel"] - 30)
+        self.assertEqual(self.state()["plane"]["fuel"], self.initial["plane"]["fuel"] - 30)
 
     def test_stale_and_reused_identifiers(self):
         self.run_action("same_id", self.flight, {"destination": "EETN"})
@@ -126,7 +129,7 @@ class ActionTests(unittest.TestCase):
             raise RuntimeError("Settlement failed")
         with self.assertRaises(RuntimeError):
             self.run_action("retryable", fail)
-        self.assertEqual(self.state(), self.initial)
+        self.assertEqual(self.state(), self.initial_state)
         self.run_action("retryable", self.flight)
         self.assertEqual(self.state()["state_version"], 2)
 
@@ -137,7 +140,7 @@ class ActionTests(unittest.TestCase):
                 cursor.execute("CREATE TRIGGER reject_action BEFORE INSERT ON action_log FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'storage failure'")
             with self.assertRaises(pymysql.MySQLError):
                 self.run_action("failed_log", self.flight)
-            self.assertEqual(self.state(), self.initial)
+            self.assertEqual(self.state(), self.initial_state)
         finally:
             with connection.cursor() as cursor:
                 cursor.execute("DROP TRIGGER IF EXISTS reject_action")
@@ -151,7 +154,7 @@ class ActionTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=6) as pool:
             responses = list(pool.map(send, range(6)))
         self.assertTrue(all(result == responses[0] for result in responses))
-        self.assertEqual(self.state()["fuel"], self.initial["fuel"] - 15)
+        self.assertEqual(self.state()["plane"]["fuel"], self.initial["plane"]["fuel"] - 15)
         self.assertEqual(self.state()["state_version"], 2)
 
     def test_different_concurrent_actions_require_fresh_state(self):
@@ -166,7 +169,7 @@ class ActionTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(send, ["one", "two"]))
         self.assertCountEqual(results, ["saved", "STALE_STATE"])
-        self.assertEqual(self.state()["fuel"], self.initial["fuel"] - 15)
+        self.assertEqual(self.state()["plane"]["fuel"], self.initial["plane"]["fuel"] - 15)
 
     def test_trade_and_reward_penalty_are_not_repeated(self):
         def settle(cursor, game, params):
@@ -193,7 +196,7 @@ class ActionTests(unittest.TestCase):
             return {"invalid": float("nan")}
         with self.assertRaises(ValueError):
             self.run_action("json_failure", invalid_response)
-        self.assertEqual(self.state(), self.initial)
+        self.assertEqual(self.state(), self.initial_state)
 
     def test_finished_game_replays_prior_action(self):
         def finish(cursor, game, params):
@@ -209,13 +212,13 @@ class ActionTests(unittest.TestCase):
         for params in [{"fuel": float("inf")}, [1, 2]]:
             with self.assertRaises(ActionError):
                 self.run_action("invalid", lambda *args: self.fail("Handler ran"), params)
-        self.assertEqual(self.state(), self.initial)
+        self.assertEqual(self.state(), self.initial_state)
 
     def test_create_failure_rolls_back_account_and_game(self):
         game_id = str(uuid.uuid4())
         with patch("routes.games.record_action", side_effect=pymysql.OperationalError("Write failed")):
             with self.assertLogs(self.app.logger, level="ERROR"):
-                response = self.client.post("/api/games", json={}, headers={"Idempotency-Key": game_id})
+                response = self.client.post("/api/v1/games", json={}, headers={"Idempotency-Key": game_id})
         self.assertEqual(response.status_code, 503)
         connection = pymysql.connect(**self.settings)
         try:
@@ -233,7 +236,7 @@ class ActionTests(unittest.TestCase):
             with patch.object(connection, "commit", side_effect=pymysql.OperationalError("Commit failed")):
                 with self.assertRaises(pymysql.OperationalError):
                     save_action(connection, self.game_id, "failed_commit", "fly", {}, 1, self.flight, _session_state)
-            self.assertEqual(self.state(), self.initial)
+            self.assertEqual(self.state(), self.initial_state)
             self.run_action("failed_commit", self.flight)
             self.assertEqual(self.state()["state_version"], 2)
         finally:
@@ -250,7 +253,7 @@ class ActionTests(unittest.TestCase):
             with self.assertRaises(pymysql.OperationalError):
                 save_action(connection, self.game_id, "lost_response", "fly", {}, 1, self.flight, _session_state)
         result = self.run_action("lost_response", lambda *args: self.fail("Repeated committed action"))
-        self.assertEqual(result["state"]["fuel"], self.initial["fuel"] - 15)
+        self.assertEqual(result["state"]["plane"]["fuel"], self.initial["plane"]["fuel"] - 15)
         self.assertEqual(self.state()["state_version"], 2)
 
     def test_existing_transaction_is_not_committed(self):
@@ -261,7 +264,7 @@ class ActionTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 save_action(connection, self.game_id, "nested", "fly", {}, 1, self.flight, _session_state)
             connection.rollback()
-            self.assertEqual(self.state(), self.initial)
+            self.assertEqual(self.state(), self.initial_state)
         finally:
             connection.close()
 
@@ -271,7 +274,7 @@ class ActionTests(unittest.TestCase):
             cursor.execute("UPDATE plane SET fuel = -1 WHERE game_id = %s", (game["id"],))
         with self.assertRaises(pymysql.MySQLError):
             self.run_action("invalid_fuel", invalid)
-        self.assertEqual(self.state(), self.initial)
+        self.assertEqual(self.state(), self.initial_state)
 
     def test_concurrent_creation_retries_create_one_account(self):
         game_id = str(uuid.uuid4())
@@ -279,9 +282,9 @@ class ActionTests(unittest.TestCase):
         def send(index):
             with self.app.test_client() as client:
                 ready.wait(timeout=10)
-                response = client.post("/api/games", json={}, headers={"Idempotency-Key": game_id})
+                response = client.post("/api/v1/games", json={}, headers={"Idempotency-Key": game_id})
                 if response.status_code == 503:
-                    response = client.post("/api/games", json={}, headers={"Idempotency-Key": game_id})
+                    response = client.post("/api/v1/games", json={}, headers={"Idempotency-Key": game_id})
                 self.assertEqual(response.status_code, 201)
                 return response.json
         with ThreadPoolExecutor(max_workers=4) as pool:

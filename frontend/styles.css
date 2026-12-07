@@ -205,6 +205,146 @@ small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12
 }
 #message { margin-top: 12px; color: var(--text-secondary); font-size: 13px; }
 
+.pilot-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding: 12px 16px;
+  background: #fff;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+.pilot-copy { flex: 1 1 auto; min-width: 0; }
+.pilot-copy strong { display: block; font-size: 14px; font-weight: 600; }
+.pilot-copy small { margin-top: 1px; }
+.pilot-strip .link-button { flex: 0 0 auto; }
+
+/* ---------- Claim username ---------- */
+#claim {
+  width: min(560px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 92px 0 48px;
+}
+.claim-heading {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+.claim-subtitle {
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: 15px;
+}
+.claim-card {
+  margin-top: 28px;
+  padding: 24px;
+}
+.claim-card label {
+  display: block;
+  padding-bottom: 6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.claim-card input {
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+}
+.claim-card input::placeholder { color: var(--text-muted); }
+.claim-hint-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+}
+.claim-hint {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+.username-status { font-size: 11px; font-weight: 600; white-space: nowrap; }
+.username-status.available { color: var(--green); }
+.username-status.invalid { color: #a51d2d; }
+.claim-button {
+  width: 100%;
+  margin-top: 12px;
+}
+.claim-divider {
+  position: relative;
+  margin: 22px 0 16px;
+  border-top: 1px solid var(--border-color);
+  text-align: center;
+}
+.claim-divider span {
+  position: relative;
+  top: -9px;
+  padding: 0 12px;
+  background: #fff;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.claim-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  background: #e8f1fd;
+  color: var(--accent-blue-dark);
+}
+.claim-callout svg { flex: 0 0 18px; width: 18px; height: 18px; margin-top: 1px; }
+.claim-callout p { color: inherit; font-size: 12px; line-height: 1.45; }
+#claim-message { margin-top: 12px; color: var(--text-secondary); font-size: 13px; }
+
+/* ---------- Recovery key dialog ---------- */
+.recovery-overlay { width: min(520px, calc(100vw - 32px)); }
+.recovery-body { display: flex; flex-direction: column; gap: 6px; }
+.recovery-body #recovery-welcome { margin-bottom: 8px; }
+.recovery-key {
+  display: block;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+}
+.recovery-copy-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+.recovery-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #fff4e5;
+  color: #9a5b00;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.recovery-warning svg { flex: 0 0 18px; width: 18px; height: 18px; margin-top: 1px; }
+.recovery-continue { width: 100%; margin-top: 12px; }
+
 /* ---------- Game screen ---------- */
 #game {
   height: 100svh;
@@ -869,6 +1009,8 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
   .hud { grid-template-columns: 1fr; padding: 12px; gap: 10px; }
   .hud-card { height: auto; min-height: 0; }
   #start { padding-top: 48px; }
+  #claim { padding-top: 48px; }
+  .claim-heading { font-size: 28px; }
   .horizontal { flex-wrap: wrap; }
   #continue { flex-basis: auto; width: 100%; }
 }

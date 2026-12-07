@@ -10,10 +10,18 @@ const formatDetailed = value => Number(value).toLocaleString("en-US", { maximumF
 const round2 = value => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 const GAME_TIME_SCALE = 1000;
 const GAME_MS_PER_MINUTE = 60000 / GAME_TIME_SCALE;
-const screenFocus = { home: "play", start: "back", game: "pause" };
+const screenFocus = { home: "play", start: "back", claim: "username", game: "pause" };
+const screenLabels = {
+  home: "Plane Survival",
+  start: "Start Game",
+  claim: "Claim Username",
+  game: "Plane Survival"
+};
 let saved = null;
 let pending = false;
 let events = [];
+let pendingNewFlight = false;
+let usernameCheckTimer = null;
 
 function formatGameTime(minutes) {
   const total = Math.max(0, Math.floor(Number(minutes) || 0));
@@ -51,21 +59,37 @@ function placeName(flight) {
 }
 
 function showScreen(name) {
-  for (const id of Object.keys(screenFocus)) byId(id).hidden = id !== name;
+  for (const id of ["home", "start", "claim", "game"]) {
+    const section = byId(id);
+    if (section) section.hidden = id !== name;
+  }
   byId("bar").hidden = name === "game";
-  byId("back").hidden = name !== "start";
-  display("caption", name === "start" ? "Start Game" : "Plane Survival");
+  byId("back").hidden = name !== "start" && name !== "claim";
+  display("caption", screenLabels[name] || "Plane Survival");
   const target = byId(screenFocus[name]);
   if (target && !target.disabled) target.focus();
 }
 
-function showStart() {
+function renderPilot() {
+  const account = readAccount();
+  display("pilot-name", account ? "@" + account.username : "Not signed in");
+  display("pilot-detail", account
+    ? "Progress is saved to this pilot and syncs with the recovery key."
+    : "Claim a username to save progress in the database.");
+  const claimButton = byId("open-claim");
+  if (claimButton) claimButton.hidden = Boolean(account);
+  const signOut = byId("sign-out");
+  if (signOut) signOut.hidden = !account;
+}
+
+async function showStart() {
   display("message", "");
+  renderPilot();
   try {
+    saved = readAccount() ? await resumeFlight({ silent: true }) : lastFlight();
+  } catch (error) {
     saved = lastFlight();
-  } catch {
-    saved = null;
-    display("message", "Could not read the saved flight on this device.");
+    display("message", error.message);
   }
   if (saved) {
     const flight = saved.flight;
@@ -79,13 +103,26 @@ function showStart() {
       : format(flight.aircraft_condition) + "% condition · " + format(flight.fuel_capacity) + " L tank");
   } else {
     display("save-title", "No saved flight");
-    display("save-detail", "Start a new flight below.");
+    display("save-detail", readAccount()
+      ? "Start a new flight below. Progress will be saved to the database."
+      : "Claim a username and start a new flight below.");
     display("model", "Starter aircraft");
     display("air-detail", "Assigned at departure");
   }
   byId("continue").disabled = !saved;
   byId("new").classList.toggle("secondary", Boolean(saved));
   showScreen("start");
+}
+
+function showClaim() {
+  display("claim-message", "");
+  display("username-status", "");
+  byId("username").value = "";
+  byId("recovery-key").value = "";
+  byId("claim-username").disabled = false;
+  byId("load-progress").disabled = false;
+  showScreen("claim");
+  byId("username").focus();
 }
 
 function renderEvents() {
@@ -175,6 +212,11 @@ function openService(kind) {
 
 async function openFlight(action) {
   if (pending) return;
+  if (action === "new" && !readAccount()) {
+    pendingNewFlight = true;
+    showClaim();
+    return;
+  }
   pending = true;
   for (const id of ["new", "continue", "back"]) byId(id).disabled = true;
   try {
@@ -202,11 +244,21 @@ async function openFlight(action) {
   }
 }
 
-function refuel() {
+async function refuel() {
   if (!saved) return;
   const flight = saved.flight;
   if (saved.source !== "local") {
-    showInfo("Refuel · " + codeFor(flight.location.ident), "Fuel trading is not available in this build.");
+    try {
+      const { saved: next, result } = await sendCommand(flight, "refuel", { litres: "full" });
+      saved = next;
+      updatePanel(next.flight);
+      window.MapApp?.setFlight(next.flight);
+      window.MapApp?.closePopup();
+      addEvent("Refueled at " + codeFor(next.flight.location.ident), "−$" + format(result.total_price));
+      if (typeof loadRoutes === "function") loadRoutes();
+    } catch (error) {
+      showInfo("Refuel · " + codeFor(flight.location.ident), error.message);
+    }
     return;
   }
   const capacity = Number(flight.fuel_capacity) || 0;
@@ -232,11 +284,21 @@ function refuel() {
   if (typeof loadRoutes === "function") loadRoutes();
 }
 
-function service() {
+async function service() {
   if (!saved) return;
   const flight = saved.flight;
   if (saved.source !== "local") {
-    showInfo("Service · " + codeFor(flight.location.ident), "Aircraft service is not available in this build.");
+    try {
+      const { saved: next, result } = await sendCommand(flight, "service", { points: "full" });
+      saved = next;
+      updatePanel(next.flight);
+      window.MapApp?.setFlight(next.flight);
+      window.MapApp?.closePopup();
+      addEvent("Serviced at " + codeFor(next.flight.location.ident), "−$" + format(result.cost));
+      if (typeof loadRoutes === "function") loadRoutes();
+    } catch (error) {
+      showInfo("Service · " + codeFor(flight.location.ident), error.message);
+    }
     return;
   }
   const condition = Number(flight.aircraft_condition) || 0;
@@ -285,16 +347,158 @@ function showInventory() {
   showInfo("Inventory · " + codeFor(saved.flight.location.ident), "Cargo capacity: " + format(capacity) + " kg\nNo cargo loaded.");
 }
 
-byId("play").onclick = showStart;
-byId("back").onclick = () => showScreen("home");
-byId("new").onclick = () => openFlight("new");
-byId("continue").onclick = () => openFlight("continue");
-byId("start-over").onclick = () => {
+function usernameLooksValid(value) {
+  return /^[A-Za-z0-9_]{3,20}$/.test(value);
+}
+
+async function checkUsernameAvailability() {
+  const value = byId("username").value.trim();
+  const status = byId("username-status");
+  if (!value) {
+    status.textContent = "";
+    status.className = "username-status";
+    return;
+  }
+  if (!usernameLooksValid(value)) {
+    status.textContent = "3–20 characters · letters, numbers and underscores";
+    status.className = "username-status invalid";
+    return;
+  }
+  status.textContent = "Checking…";
+  status.className = "username-status";
+  try {
+    await checkUsername(value);
+    if (byId("username").value.trim() === value) {
+      status.textContent = "Available";
+      status.className = "username-status available";
+    }
+  } catch (error) {
+    if (byId("username").value.trim() !== value) return;
+    status.textContent = error.status === 409 ? "Already taken" : error.message;
+    status.className = "username-status invalid";
+  }
+}
+
+async function claimUsername() {
+  const username = byId("username").value.trim();
+  if (!usernameLooksValid(username)) {
+    display("claim-message", "Use 3–20 characters: letters, numbers and underscores.");
+    byId("username").focus();
+    return;
+  }
+  byId("claim-username").disabled = true;
+  byId("load-progress").disabled = true;
+  display("claim-message", "Claiming username…");
+  try {
+    const data = await registerUsername(username);
+    pendingNewFlight = true;
+    display("claim-message", "");
+    showRecoveryKey(data.username, data.plain_key);
+  } catch (error) {
+    display("claim-message", error.message);
+  } finally {
+    byId("claim-username").disabled = false;
+    byId("load-progress").disabled = false;
+  }
+}
+
+async function loadProgress() {
+  const key = byId("recovery-key").value.trim();
+  if (!key) {
+    display("claim-message", "Paste the recovery key you received when claiming a username.");
+    byId("recovery-key").focus();
+    return;
+  }
+  byId("load-progress").disabled = true;
+  byId("claim-username").disabled = true;
+  display("claim-message", "Verifying recovery key…");
+  try {
+    const data = await verifyPlayerKey(key);
+    display("claim-message", "Signed in as @" + data.username + ".");
+    await showStart();
+    if (saved) await openFlight("continue");
+  } catch (error) {
+    display("claim-message", error.message);
+  } finally {
+    byId("load-progress").disabled = false;
+    byId("claim-username").disabled = false;
+  }
+}
+
+function showRecoveryKey(username, key) {
+  display("recovery-welcome", "Welcome, @" + username + ". Your pilot profile is ready.");
+  display("recovery-key-value", key);
+  display("copy-key-status", "");
+  const dialog = byId("recovery-key-dialog");
+  if (!dialog.open) dialog.showModal();
+}
+
+async function copyRecoveryKey() {
+  const key = byId("recovery-key-value").textContent;
+  try {
+    await navigator.clipboard.writeText(key);
+    display("copy-key-status", "Copied");
+  } catch {
+    display("copy-key-status", "Select the key and copy it manually.");
+  }
+}
+
+async function startOver() {
   if (!window.confirm("Delete the saved flight and start over?")) return;
+  try {
+    if (saved?.source === "server" && saved.flight?.id) {
+      await deleteFlight(saved.flight.id);
+    }
+  } catch (error) {
+    display("message", error.message);
+    return;
+  }
+  localStorage.removeItem(recentKey);
+  localStorage.removeItem(localKey);
+  saved = null;
+  await showStart();
+}
+
+function signOut() {
+  if (!window.confirm("Sign out? You need the recovery key to load this pilot again.")) return;
+  clearAccount();
   localStorage.removeItem(recentKey);
   localStorage.removeItem(localKey);
   saved = null;
   showStart();
+}
+
+byId("play").onclick = showStart;
+byId("back").onclick = () => {
+  if (!byId("claim").hidden) showStart();
+  else showScreen("home");
+};
+byId("new").onclick = () => openFlight("new");
+byId("continue").onclick = () => openFlight("continue");
+byId("start-over").onclick = startOver;
+byId("open-claim").onclick = showClaim;
+byId("sign-out").onclick = signOut;
+byId("claim-username").onclick = claimUsername;
+byId("load-progress").onclick = loadProgress;
+byId("username").addEventListener("input", () => {
+  clearTimeout(usernameCheckTimer);
+  usernameCheckTimer = setTimeout(checkUsernameAvailability, 350);
+});
+byId("recovery-key").addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    loadProgress();
+  }
+});
+byId("copy-recovery-key").onclick = copyRecoveryKey;
+byId("recovery-continue").onclick = () => {
+  byId("recovery-key-dialog").close();
+  if (pendingNewFlight) {
+    pendingNewFlight = false;
+    openFlight("new");
+  } else {
+    showStart();
+  }
 };
 byId("pause").onclick = () => byId("menu").showModal();
 byId("resume").onclick = () => byId("menu").close();

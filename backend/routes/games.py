@@ -1,17 +1,25 @@
-import hashlib
-import secrets
+import math
 import uuid
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 import pymysql
 from extensions import get_db
+from flight_fuel_calc.flight_distance import Fuel_consumption
 from flask import Blueprint, current_app, jsonify, request
-from services.actions import ActionError, action_request, previous_action, record_action, rollback_action
-from utils.account_keygen import verify_key
+from services.actions import (
+    ActionError,
+    action_request,
+    previous_action,
+    record_action,
+    rollback_action,
+    save_action,
+)
+from utils.account_keygen import generate_and_hash_key, key_prefix, normalise_key, verify_key
 
 games_bp = Blueprint("games", __name__)
 
 STARTING_AIRPORT = "EFHK"
+CREATE_GAME_LOCK = "plane-survival:create-game"
 STARTING_MONEY = Decimal("10000.00")
 STARTING_REPUTATION = 0
 STARTER_AIRCRAFT_CODE = "starter-c172"
@@ -34,12 +42,16 @@ def _session_state(cursor, game_id):
     cursor.execute(
         """
         SELECT g.id, g.name, g.location, g.money, g.reputation, g.status,
-               g.game_time, g.state_version,
+               g.end_reason, g.game_time, g.state_version,
+               a.name AS location_name,
                p.name AS aircraft_name, pm.code AS aircraft_model,
-               p.fuel, p.fuel_capacity, p.condition_pct,
-               p.speed_kmh, p.fuel_burn_per_km,
+               pm.manufacturer AS aircraft_manufacturer,
+               p.fuel, p.fuel_capacity, p.condition_pct, p.cargo_capacity,
+               p.speed_kmh, p.fuel_burn_per_km, p.status AS plane_status,
+               p.total_flight_time, p.total_distance_km,
                pm.repair_cost_per_point
         FROM game AS g
+        JOIN airport AS a ON a.ident = g.location
         JOIN plane AS p ON p.game_id = g.id
         JOIN plane_model AS pm ON pm.id = p.model_id
         WHERE g.id = %s
@@ -91,19 +103,29 @@ def _session_state(cursor, game_id):
         "state_version": game["state_version"],
         "game_time": game["game_time"],
         "location_ident": game["location"],
+        "location_name": game["location_name"],
         "status": game["status"],
-        "end_reason": None,
+        "end_reason": game["end_reason"],
         "money": float(game["money"]),
         "cumulative_income": 0.0,
         "reputation": game["reputation"],
+        "aircraft": {
+            "name": game["aircraft_name"] or "Starter aircraft",
+            "model": game["aircraft_model"],
+            "manufacturer": game["aircraft_manufacturer"],
+        },
         "plane": {
-            "status": "active",
+            "name": game["aircraft_name"],
+            "status": game["plane_status"],
             "fuel": float(game["fuel"]),
             "fuel_capacity": float(game["fuel_capacity"]),
             "condition_pct": float(game["condition_pct"]),
+            "cargo_capacity": game["cargo_capacity"],
             "speed_kmh": float(game["speed_kmh"]),
             "fuel_burn_per_km": float(game["fuel_burn_per_km"]),
             "repair_cost_per_point": float(game["repair_cost_per_point"]),
+            "total_flight_time": game["total_flight_time"],
+            "total_distance_km": float(game["total_distance_km"]),
         },
         "market": {
             "buy_price": float(market["fuel_buy_price"]) if market else 0.0,
@@ -140,42 +162,429 @@ def _session_state(cursor, game_id):
 def _ensure_session_catalog(cursor):
     aircraft = STARTER_AIRCRAFT
     cursor.execute(
+        "SELECT active FROM plane_model WHERE code = %s",
+        (STARTER_AIRCRAFT_CODE,),
+    )
+    model = cursor.fetchone()
+    if model is None:
+        cursor.execute(
+            """
+            INSERT INTO plane_model (
+                code, name, manufacturer, description, base_cargo_capacity,
+                base_fuel_capacity, base_speed_kmh, base_fuel_burn_per_km,
+                base_condition_pct, purchase_price, repair_cost_per_point,
+                maintenance_interval_game_time, upgrade_slots, active
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 100.00, 0.00, %s, %s, %s, 1)
+            """,
+            (
+                STARTER_AIRCRAFT_CODE,
+                aircraft["name"],
+                aircraft["manufacturer"],
+                aircraft["description"],
+                aircraft["cargo_capacity"],
+                aircraft["fuel_capacity"],
+                aircraft["speed_kmh"],
+                aircraft["fuel_burn_per_km"],
+                aircraft["repair_cost_per_point"],
+                aircraft["maintenance_interval"],
+                aircraft["upgrade_slots"],
+            ),
+        )
+    elif not model["active"]:
+        cursor.execute(
+            "UPDATE plane_model SET active = 1 WHERE code = %s",
+            (STARTER_AIRCRAFT_CODE,),
+        )
+
+    cursor.execute(
+        "SELECT is_active FROM playable_airport WHERE airport_ident = %s",
+        (STARTING_AIRPORT,),
+    )
+    airport = cursor.fetchone()
+    if airport is None:
+        cursor.execute(
+            """
+            INSERT INTO playable_airport (
+                airport_ident, fuel_buy_price, fuel_sell_price, today_date,
+                week_start_date, is_active
+            ) VALUES (
+                %s, 2.5000, 1.5000, CURRENT_DATE(),
+                DATE_SUB(CURRENT_DATE(), INTERVAL WEEKDAY(CURRENT_DATE()) DAY), 1
+            )
+            """,
+            (STARTING_AIRPORT,),
+        )
+    elif not airport["is_active"]:
+        cursor.execute(
+            "UPDATE playable_airport SET is_active = 1 WHERE airport_ident = %s",
+            (STARTING_AIRPORT,),
+        )
+
+
+def _bearer_key():
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        return None
+    key = auth_header[7:].strip()
+    return key or None
+
+
+def _find_account(cursor, player_key):
+    key = normalise_key(player_key)
+    if not key:
+        return None
+    # Narrow the scan with the stored prefix; NULL supports accounts created
+    # before the prefix column existed.
+    cursor.execute(
+        "SELECT id, username, display_name, secret_key_hash, is_local "
+        "FROM player_account "
+        "WHERE is_active = 1 AND (secret_key_prefix = %s OR secret_key_prefix IS NULL)",
+        (key_prefix(key),),
+    )
+    for account in cursor.fetchall():
+        if verify_key(key, account["secret_key_hash"]):
+            return account
+    return None
+
+
+def _canonical_game_id(game_id):
+    try:
+        parsed = uuid.UUID(game_id)
+    except (ValueError, AttributeError):
+        raise ActionError("GAME_NOT_FOUND", "Game session not found.", 404)
+    canonical = str(parsed)
+    if game_id.lower() != canonical:
+        raise ActionError("GAME_NOT_FOUND", "Game session not found.", 404)
+    return canonical
+
+
+def _authorize_game(cursor, game_id):
+    player_key = _bearer_key()
+    if not player_key:
+        raise ActionError("UNAUTHENTICATED", "Missing player key.", 401)
+    account = _find_account(cursor, player_key)
+    if account is None:
+        raise ActionError("UNAUTHENTICATED", "Invalid player key.", 401)
+    cursor.execute("SELECT user_id FROM game WHERE id = %s", (game_id,))
+    game = cursor.fetchone()
+    if game is None:
+        raise ActionError("GAME_NOT_FOUND", "Game session not found.", 404)
+    if int(game["user_id"]) != int(account["id"]):
+        raise ActionError("FORBIDDEN", "This game belongs to another pilot.", 403)
+    return account
+
+
+def _decimal_param(value, field):
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ActionError(
+            "INVALID_INPUT", f"{field} must be a number.", 422
+        )
+    if not number.is_finite():
+        raise ActionError("INVALID_INPUT", f"{field} must be a finite number.", 422)
+    return number
+
+
+def _game_time(cursor, game):
+    return int(game["game_time"])
+
+
+def _plane_for_update(cursor, game_id):
+    cursor.execute(
         """
-        INSERT INTO plane_model (
-            code, name, manufacturer, description, base_cargo_capacity,
-            base_fuel_capacity, base_speed_kmh, base_fuel_burn_per_km,
-            base_condition_pct, purchase_price, repair_cost_per_point,
-            maintenance_interval_game_time, upgrade_slots, active
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 100.00, 0.00, %s, %s, %s, 1)
-        ON DUPLICATE KEY UPDATE active = 1
+        SELECT p.*, pm.repair_cost_per_point
+        FROM plane AS p
+        JOIN plane_model AS pm ON pm.id = p.model_id
+        WHERE p.game_id = %s
+        FOR UPDATE
+        """,
+        (game_id,),
+    )
+    plane = cursor.fetchone()
+    if plane is None:
+        raise ActionError("GAME_NOT_FOUND", "Aircraft not found for this game.", 404)
+    return plane
+
+
+def _airport(cursor, ident):
+    cursor.execute(
+        "SELECT ident, name, latitude_deg, longitude_deg FROM airport WHERE ident = %s",
+        (ident,),
+    )
+    return cursor.fetchone()
+
+
+def _active_airport(cursor, ident):
+    cursor.execute(
+        "SELECT is_active FROM playable_airport WHERE airport_ident = %s",
+        (ident,),
+    )
+    row = cursor.fetchone()
+    return bool(row and row["is_active"])
+
+
+def _apply_fly(cursor, game, params):
+    destination_ident = params.get("destination_ident")
+    if not isinstance(destination_ident, str) or not destination_ident.strip():
+        raise ActionError("INVALID_INPUT", "destination_ident is required.", 422)
+    destination_ident = destination_ident.strip().upper()
+    origin_ident = game["location"]
+    if destination_ident == origin_ident:
+        raise ActionError("INVALID_INPUT", "Choose a different destination airport.", 422)
+
+    origin = _airport(cursor, origin_ident)
+    destination = _airport(cursor, destination_ident)
+    if destination is None or origin is None:
+        raise ActionError("AIRPORT_NOT_FOUND", "Destination airport was not found.", 404)
+    if not _active_airport(cursor, destination_ident):
+        raise ActionError("ROUTE_UNAVAILABLE", "This airport is closed to flights.", 409)
+
+    plane = _plane_for_update(cursor, game["id"])
+    condition = float(plane["condition_pct"])
+    if condition <= 0:
+        raise ActionError("AIRCRAFT_DESTROYED", "The aircraft cannot fly.", 409)
+
+    speed = float(plane["speed_kmh"])
+    estimate = Fuel_consumption(
+        origin,
+        destination,
+        float(plane["fuel"]),
+        float(plane["fuel_capacity"]),
+        float(plane["fuel_burn_per_km"]),
+        condition,
+        normal_speed=speed,
+        damaged_speed=speed * 0.8,
+    ).fuel()
+
+    distance = float(estimate["distance"])
+    if distance < 50:
+        raise ActionError("ROUTE_UNAVAILABLE", "Flights must be at least 50 km.", 409)
+    if not estimate["can_depart"]:
+        raise ActionError(
+            "INSUFFICIENT_FUEL",
+            "Not enough fuel for this flight.",
+            409,
+        )
+
+    wear = round((1 + distance / 200) * 100) / 100
+    condition_after = max(0.0, round(condition - wear, 2))
+    flight_minutes = max(1, math.ceil(distance / max(float(estimate["speed"]), 1.0) * 60))
+    new_game_time = _game_time(cursor, game) + flight_minutes
+    destroyed = condition_after <= 0.0
+
+    cursor.execute(
+        """
+        UPDATE plane
+        SET fuel = %s, condition_pct = %s, total_flight_time = total_flight_time + %s,
+            total_distance_km = total_distance_km + %s, status = %s
+        WHERE game_id = %s
         """,
         (
-            STARTER_AIRCRAFT_CODE,
-            aircraft["name"],
-            aircraft["manufacturer"],
-            aircraft["description"],
-            aircraft["cargo_capacity"],
-            aircraft["fuel_capacity"],
-            aircraft["speed_kmh"],
-            aircraft["fuel_burn_per_km"],
-            aircraft["repair_cost_per_point"],
-            aircraft["maintenance_interval"],
-            aircraft["upgrade_slots"],
+            estimate["fuel_remaining"],
+            condition_after,
+            flight_minutes,
+            distance,
+            "destroyed" if destroyed else "active",
+            game["id"],
         ),
     )
     cursor.execute(
         """
-        INSERT INTO playable_airport (
-            airport_ident, fuel_buy_price, fuel_sell_price, today_date,
-            week_start_date, is_active
-        ) VALUES (
-            %s, 2.5000, 1.5000, CURRENT_DATE(),
-            DATE_SUB(CURRENT_DATE(), INTERVAL WEEKDAY(CURRENT_DATE()) DAY), 1
-        )
-        ON DUPLICATE KEY UPDATE is_active = 1
+        UPDATE game
+        SET location = %s, game_time = %s, status = %s, end_reason = %s
+        WHERE id = %s
         """,
-        (STARTING_AIRPORT,),
+        (
+            destination_ident,
+            new_game_time,
+            "lost" if destroyed else "active",
+            "aircraft_destroyed" if destroyed else None,
+            game["id"],
+        ),
     )
+    cursor.execute(
+        "UPDATE airport_visit SET departed_at_game_time = %s "
+        "WHERE game_id = %s AND departed_at_game_time IS NULL",
+        (_game_time(cursor, game), game["id"]),
+    )
+    cursor.execute(
+        "SELECT COALESCE(MAX(sequence_no), 0) AS last_seq FROM airport_visit WHERE game_id = %s",
+        (game["id"],),
+    )
+    last_seq = cursor.fetchone()["last_seq"]
+    cursor.execute(
+        "INSERT INTO airport_visit (game_id, airport_ident, sequence_no, arrived_at_game_time) "
+        "VALUES (%s, %s, %s, %s)",
+        (game["id"], destination_ident, int(last_seq) + 1, new_game_time),
+    )
+
+    return {
+        "destination_ident": destination_ident,
+        "distance_km": distance,
+        "fuel_used": estimate["fuel_required"],
+        "condition_loss": wear,
+        "flight_minutes": flight_minutes,
+        "destroyed": destroyed,
+    }
+
+
+def _apply_fuel_trade(cursor, game, params):
+    direction = params.get("direction", "buy")
+    if direction not in ("buy", "sell"):
+        raise ActionError("INVALID_INPUT", "direction must be buy or sell.", 422)
+
+    cursor.execute(
+        "SELECT fuel_buy_price, fuel_sell_price FROM playable_airport "
+        "WHERE airport_ident = %s AND is_active = 1",
+        (game["location"],),
+    )
+    market = cursor.fetchone()
+    if market is None:
+        raise ActionError("ROUTE_UNAVAILABLE", "Fuel is not available at this airport.", 409)
+
+    plane = _plane_for_update(cursor, game["id"])
+    fuel = Decimal(str(plane["fuel"]))
+    capacity = Decimal(str(plane["fuel_capacity"]))
+    money = Decimal(str(game["money"]))
+    unit_price = Decimal(str(market["fuel_buy_price"] if direction == "buy" else market["fuel_sell_price"]))
+
+    requested = params.get("litres", params.get("quantity"))
+    if requested is None or requested == "full":
+        quantity = capacity - fuel if direction == "buy" else fuel
+    else:
+        quantity = _decimal_param(requested, "litres")
+
+    if quantity <= 0:
+        raise ActionError("INVALID_INPUT", "Quantity must be greater than zero.", 422)
+    if direction == "buy" and quantity > capacity - fuel:
+        raise ActionError(
+            "TANK_CAPACITY",
+            "The tank does not have enough free space for that quantity.",
+            409,
+        )
+    if direction == "sell" and quantity > fuel:
+        raise ActionError("INSUFFICIENT_FUEL", "Not enough fuel to sell.", 409)
+
+    total_price = (quantity * unit_price).quantize(Decimal("0.01"))
+    if direction == "buy" and total_price > money:
+        raise ActionError("INSUFFICIENT_FUNDS", "Not enough credits for this fuel purchase.", 409)
+
+    new_fuel = fuel + quantity if direction == "buy" else fuel - quantity
+    new_money = money - total_price if direction == "buy" else money + total_price
+    cursor.execute(
+        "UPDATE plane SET fuel = %s WHERE game_id = %s",
+        (new_fuel, game["id"]),
+    )
+    cursor.execute(
+        "UPDATE game SET money = %s WHERE id = %s",
+        (new_money, game["id"]),
+    )
+    cursor.execute(
+        """
+        INSERT INTO fuel_trade
+            (game_id, airport_ident, direction, quantity, unit_price, total_price, game_time, result)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, 'applied')
+        """,
+        (
+            game["id"],
+            game["location"],
+            direction,
+            quantity,
+            unit_price,
+            total_price,
+            _game_time(cursor, game),
+        ),
+    )
+    return {
+        "direction": direction,
+        "quantity": float(quantity),
+        "unit_price": float(unit_price),
+        "total_price": float(total_price),
+        "fuel": float(new_fuel),
+        "money": float(new_money),
+    }
+
+
+def _apply_refuel(cursor, game, params):
+    return _apply_fuel_trade(cursor, game, {**params, "direction": "buy"})
+
+
+def _apply_service(cursor, game, params):
+    plane = _plane_for_update(cursor, game["id"])
+    condition = Decimal(str(plane["condition_pct"]))
+    missing = Decimal("100.00") - condition
+    if missing <= 0:
+        raise ActionError("REPAIR_LIMIT", "The aircraft is already in perfect condition.", 409)
+
+    requested = params.get("points", params.get("condition"))
+    if requested is None or requested == "full":
+        points = missing
+    else:
+        points = _decimal_param(requested, "points")
+
+    if points <= 0:
+        raise ActionError("INVALID_INPUT", "Repair points must be greater than zero.", 422)
+    if points > missing:
+        raise ActionError("REPAIR_LIMIT", "Cannot repair more condition than the aircraft is missing.", 409)
+
+    rate = Decimal(str(plane["repair_cost_per_point"]))
+    cost = (points * rate).quantize(Decimal("0.01"))
+    money = Decimal(str(game["money"]))
+    if cost > money:
+        raise ActionError("INSUFFICIENT_FUNDS", "Not enough credits for this repair.", 409)
+
+    condition_after = condition + points
+    cursor.execute(
+        "UPDATE plane SET condition_pct = %s WHERE game_id = %s",
+        (condition_after, game["id"]),
+    )
+    cursor.execute(
+        "UPDATE game SET money = %s WHERE id = %s",
+        (money - cost, game["id"]),
+    )
+    cursor.execute(
+        """
+        INSERT INTO plane_maintenance
+            (plane_id, airport_ident, game_time, maintenance_type,
+             condition_before, condition_after, cost, notes)
+        VALUES (%s, %s, %s, 'repair', %s, %s, %s, %s)
+        """,
+        (
+            plane["id"],
+            game["location"],
+            _game_time(cursor, game),
+            condition,
+            condition_after,
+            cost,
+            "Service performed at the airport",
+        ),
+    )
+    return {
+        "points": float(points),
+        "condition_after": float(condition_after),
+        "cost": float(cost),
+        "money": float(money - cost),
+    }
+
+
+def _apply_wait(cursor, game, params):
+    minutes = params.get("minutes")
+    if type(minutes) is not int or not 1 <= minutes <= 120:
+        raise ActionError("INVALID_INPUT", "minutes must be an integer between 1 and 120.", 422)
+    new_time = _game_time(cursor, game) + minutes
+    cursor.execute("UPDATE game SET game_time = %s WHERE id = %s", (new_time, game["id"]))
+    return {"minutes": minutes, "game_time": new_time}
+
+
+COMMAND_HANDLERS = {
+    "fly": _apply_fly,
+    "refuel": _apply_refuel,
+    "trade_fuel": _apply_fuel_trade,
+    "service": _apply_service,
+    "repair": _apply_service,
+    "wait": _apply_wait,
+}
 
 
 @games_bp.post("/games")
@@ -199,7 +608,15 @@ def create_game():
         if len(username) > 40:
             return jsonify({"error": "username must be 40 characters or fewer"}), 400
 
-    unknown_fields = set(data) - {"username"}
+    game_name = data.get("name")
+    if game_name is not None:
+        if not isinstance(game_name, str) or not game_name.strip():
+            return jsonify({"error": "name must be a non-empty string"}), 400
+        game_name = game_name.strip()
+        if len(game_name) > 40:
+            return jsonify({"error": "name must be 40 characters or fewer"}), 400
+
+    unknown_fields = set(data) - {"username", "name"}
     if unknown_fields:
         return jsonify({"error": "unsupported request fields", "fields": sorted(unknown_fields)}), 400
 
@@ -210,14 +627,39 @@ def create_game():
         except ValueError:
             return jsonify({"error": "Idempotency-Key must be a UUID"}), 400
     game_id = command_id or str(uuid.uuid4())
-    payload = action_request(game_id, "create_game", {"username": username}, 1)
-    account_username = f"local-{game_id.replace('-', '')}"
-    account_secret_hash = hashlib.sha256(secrets.token_bytes(32)).hexdigest()
-    game_name = username or DEFAULT_GAME_NAME
+    params = {"username": username, "name": game_name}
+    payload = action_request(game_id, "create_game", params, 1)
 
+    player_key = _bearer_key()
     conn = None
+    lock_held = False
     try:
         conn = get_db()
+        account = None
+        if player_key is not None:
+            with conn.cursor() as cursor:
+                account = _find_account(cursor, player_key)
+            conn.rollback()
+            if account is None:
+                return jsonify({"error": "UNAUTHENTICATED", "message": "Invalid player key"}), 401
+
+        # Game creation touches shared catalog and account indexes. Serialising
+        # short creation bursts avoids InnoDB deadlocks between retried
+        # idempotent creates without slowing ordinary gameplay.
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT GET_LOCK(%s, 10) AS acquired", (CREATE_GAME_LOCK,))
+            lock_held = cursor.fetchone()["acquired"] == 1
+        if not lock_held:
+            return jsonify({"error": "game creation is busy, please retry"}), 503
+
+        conn.begin()
+        with conn.cursor() as cursor:
+            # Reference data is seeded in its own short transaction: keeping the
+            # shared catalog upserts out of the per-game transaction avoids
+            # deadlocks when two pilots create a game at the same time.
+            _ensure_session_catalog(cursor)
+        conn.commit()
+
         conn.begin()
         with conn.cursor() as cursor:
             cursor.execute("SELECT id FROM game WHERE id = %s FOR UPDATE", (game_id,))
@@ -227,7 +669,7 @@ def create_game():
                     raise ActionError("COMMAND_ID_REUSED", "This game identifier is already in use.")
                 conn.rollback()
                 return jsonify(previous), 201
-            _ensure_session_catalog(cursor)
+
             cursor.execute(
                 """
                 SELECT a.ident,
@@ -249,15 +691,24 @@ def create_game():
                 conn.rollback()
                 return jsonify({"error": "game catalog is not initialized"}), 503
 
-            cursor.execute(
-                """
-                INSERT INTO player_account
-                    (username, display_name, secret_key_hash, is_active, is_local)
-                VALUES (%s, %s, %s, 1, 1)
-                """,
-                (account_username, username or "Local player", account_secret_hash),
-            )
-            user_id = cursor.lastrowid
+            plain_key = None
+            if account is not None:
+                user_id = account["id"]
+                account_username = account["username"]
+                resolved_name = game_name or username or account["display_name"] or account["username"]
+            else:
+                account_username = f"local-{game_id.replace('-', '')}"
+                secret_hash, plain_key = generate_and_hash_key()
+                cursor.execute(
+                    """
+                    INSERT INTO player_account
+                        (username, display_name, secret_key_hash, secret_key_prefix, is_active, is_local)
+                    VALUES (%s, %s, %s, %s, 1, 1)
+                    """,
+                    (account_username, username or "Local player", secret_hash, key_prefix(plain_key)),
+                )
+                user_id = cursor.lastrowid
+                resolved_name = game_name or username or DEFAULT_GAME_NAME
 
             cursor.execute(
                 """
@@ -267,7 +718,7 @@ def create_game():
                 (
                     game_id,
                     user_id,
-                    game_name,
+                    resolved_name[:40],
                     starter["ident"],
                     STARTING_MONEY,
                     STARTING_REPUTATION,
@@ -293,7 +744,16 @@ def create_game():
                 ),
             )
 
+            cursor.execute(
+                "INSERT INTO airport_visit (game_id, airport_ident, sequence_no, arrived_at_game_time) "
+                "VALUES (%s, %s, 1, 0)",
+                (game_id, starter["ident"]),
+            )
+
             state = _session_state(cursor, game_id)
+            state["username"] = account_username
+            if plain_key is not None:
+                state["plain_key"] = plain_key
             state = record_action(cursor, game_id, game_id, "create_game", payload, state)
         conn.commit()
         return jsonify(state), 201
@@ -310,49 +770,42 @@ def create_game():
         if conn is not None:
             rollback_action(conn)
         raise
+    finally:
+        if lock_held and conn is not None and conn.open:
+            try:
+                with conn.cursor() as cursor:
+                    cursor.execute("SELECT RELEASE_LOCK(%s)", (CREATE_GAME_LOCK,))
+            except pymysql.MySQLError:
+                pass
 
 
 @games_bp.get("/games")
 def list_games():
-    auth_header = request.headers.get("Authorization", "")
-    if not auth_header.startswith("Bearer "):
-        return jsonify({"error": "UNAUTHENTICATED", "message": "Missing or invalid Authorization header"}), 401
-
-    player_key = auth_header[7:]
+    player_key = _bearer_key()
     if not player_key:
-        return jsonify({"error": "UNAUTHENTICATED", "message": "Missing player key"}), 401
+        return jsonify({"error": "UNAUTHENTICATED", "message": "Missing or invalid Authorization header"}), 401
 
     try:
         conn = get_db()
         with conn.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT id, secret_key_hash
-                FROM player_account
-                WHERE is_active = 1
-                """,
-            )
-            accounts = cursor.fetchall()
+            account = _find_account(cursor, player_key)
+            if account is None:
+                return jsonify({"error": "UNAUTHENTICATED", "message": "Invalid player key"}), 401
 
-        account_id = None
-        for acc in accounts:
-            if verify_key(player_key, acc["secret_key_hash"]):
-                account_id = acc["id"]
-                break
-
-        if not account_id:
-            return jsonify({"error": "UNAUTHENTICATED", "message": "Invalid player key"}), 401
-
-        with conn.cursor() as cursor:
             cursor.execute(
                 """
                 SELECT g.id, g.name, g.location, g.money, g.reputation, g.status,
-                       g.game_time, g.state_version, g.updated_at
+                       g.game_time, g.state_version, g.updated_at,
+                       p.fuel, p.fuel_capacity, p.condition_pct,
+                       p.speed_kmh, p.fuel_burn_per_km, p.cargo_capacity,
+                       pm.name AS aircraft_name
                 FROM game AS g
+                JOIN plane AS p ON p.game_id = g.id
+                JOIN plane_model AS pm ON pm.id = p.model_id
                 WHERE g.user_id = %s
                 ORDER BY g.updated_at DESC, g.id ASC
                 """,
-                (account_id,),
+                (account["id"],),
             )
             games = cursor.fetchall()
 
@@ -367,7 +820,16 @@ def list_games():
                 "status": row["status"],
                 "game_time": row["game_time"],
                 "state_version": row["state_version"],
-                "updated_at": row["updated_at"].isoformat() if row["updated_at"] else None
+                "updated_at": row["updated_at"].isoformat() if row["updated_at"] else None,
+                "aircraft": {"name": row["aircraft_name"]},
+                "plane": {
+                    "fuel": float(row["fuel"]),
+                    "fuel_capacity": float(row["fuel_capacity"]),
+                    "condition_pct": float(row["condition_pct"]),
+                    "speed_kmh": float(row["speed_kmh"]),
+                    "fuel_burn_per_km": float(row["fuel_burn_per_km"]),
+                    "cargo_capacity": row["cargo_capacity"],
+                },
             })
 
         return jsonify(result)
@@ -379,12 +841,9 @@ def list_games():
 @games_bp.get("/games/<game_id>")
 def get_game(game_id):
     try:
-        parsed_id = uuid.UUID(game_id)
-    except (ValueError, AttributeError):
-        return jsonify({"error": "invalid game session id"}), 400
-    canonical_id = str(parsed_id)
-    if game_id.lower() != canonical_id:
-        return jsonify({"error": "invalid game session id"}), 400
+        canonical_id = _canonical_game_id(game_id)
+    except ActionError as error:
+        return jsonify({"error": str(error), "code": error.code}), error.status
 
     try:
         conn = get_db()
@@ -396,6 +855,84 @@ def get_game(game_id):
     except pymysql.MySQLError:
         current_app.logger.exception("Failed to retrieve game session %s", canonical_id)
         return jsonify({"error": "database error while retrieving game session"}), 503
+
+
+@games_bp.post("/games/<game_id>/commands")
+def game_command(game_id):
+    try:
+        canonical_id = _canonical_game_id(game_id)
+    except ActionError as error:
+        return jsonify({"error": str(error), "code": error.code}), error.status
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "request body must be a JSON object"}), 400
+
+    command_id = data.get("command_id")
+    expected_version = data.get("expected_version")
+    command_type = data.get("type")
+    params = data.get("params", {})
+
+    handler = COMMAND_HANDLERS.get(command_type) if isinstance(command_type, str) else None
+    if handler is None:
+        return jsonify({"error": "unsupported action type", "code": "INVALID_COMMAND"}), 422
+
+    conn = None
+    try:
+        conn = get_db()
+        with conn.cursor() as cursor:
+            _authorize_game(cursor, canonical_id)
+        conn.rollback()
+        response = save_action(
+            conn,
+            canonical_id,
+            command_id,
+            command_type,
+            params,
+            expected_version,
+            handler,
+            _session_state,
+        )
+        return jsonify(response)
+    except ActionError as error:
+        if conn is not None:
+            rollback_action(conn)
+        return jsonify({"error": str(error), "code": error.code}), error.status
+    except pymysql.MySQLError:
+        if conn is not None:
+            rollback_action(conn)
+        current_app.logger.exception("Failed to run command on game %s", canonical_id)
+        return jsonify({"error": "database error while applying the action"}), 503
+    except Exception:
+        if conn is not None:
+            rollback_action(conn)
+        raise
+
+
+@games_bp.delete("/games/<game_id>")
+def delete_game(game_id):
+    try:
+        canonical_id = _canonical_game_id(game_id)
+    except ActionError as error:
+        return jsonify({"error": str(error), "code": error.code}), error.status
+
+    conn = None
+    try:
+        conn = get_db()
+        with conn.cursor() as cursor:
+            _authorize_game(cursor, canonical_id)
+            cursor.execute("DELETE FROM game WHERE id = %s", (canonical_id,))
+        conn.commit()
+        return "", 204
+    except ActionError as error:
+        if conn is not None:
+            rollback_action(conn)
+        return jsonify({"error": str(error), "code": error.code}), error.status
+    except pymysql.MySQLError:
+        if conn is not None:
+            rollback_action(conn)
+        current_app.logger.exception("Failed to delete game %s", canonical_id)
+        return jsonify({"error": "database error while deleting the game"}), 503
 
 
 @games_bp.get("/airports")

@@ -1,9 +1,7 @@
 "use strict";
 
 let destinations = [];
-let routeVersion;
 let loadingRoutes = 0;
-let commandId;
 let departing = false;
 
 async function airportCatalog() {
@@ -333,12 +331,9 @@ async function loadRoutes() {
     if (saved.source === "local") {
       routes = await localRoutes(flight);
     } else {
-      const response = await fetch("/api/v1/games/" + encodeURIComponent(flight.id) + "/routes");
-      if (!response.ok) throw new Error("Routes unavailable (HTTP " + response.status + ").");
-      const data = await response.json();
+      const data = await apiRequest("/api/v1/games/" + encodeURIComponent(flight.id) + "/routes");
       if (attempt !== loadingRoutes) return;
       routes = data.routes;
-      routeVersion = data.state_version;
     }
     if (attempt !== loadingRoutes) return;
     for (const route of routes) {
@@ -389,30 +384,11 @@ async function depart(route) {
         game_time: Number(flight.game_time || 0) + Number(route.flight_minutes || 0)
       };
     } else {
-      commandId ||= crypto.randomUUID();
-      const response = await fetch("/api/v1/games/" + encodeURIComponent(flight.id) + "/commands", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          command_id: commandId,
-          expected_version: routeVersion,
-          type: "fly",
-          params: { destination_ident: destinationIdent }
-        })
+      const { saved: nextSaved } = await sendCommand(flight, "fly", {
+        destination_ident: destinationIdent
       });
-      if (!response.ok) throw new Error("Departure could not be confirmed (HTTP " + response.status + ").");
-      const { state } = await response.json();
-      commandId = null;
-      next = {
-        ...flight,
-        location: { ident: state.location_ident, name: route.name },
-        fuel: state.plane.fuel,
-        aircraft_condition: state.plane.condition_pct,
-        money: state.money,
-        reputation: state.reputation,
-        status: state.status,
-        game_time: state.game_time
-      };
+      next = nextSaved.flight;
+      next.location = { ident: destinationIdent, name: route.name };
     }
 
     const flightMinutes = Math.max(0,

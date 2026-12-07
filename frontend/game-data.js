@@ -6,34 +6,31 @@ const read = key => JSON.parse(localStorage.getItem(key) || "null");
 
 function lastFlight() {
   const recent = read(recentKey);
-  if (recent) return recent;
+  if (recent?.flight) return recent;
   const previous = read(localKey)?.games?.[0];
   return previous ? { source: "local", flight: fromLocal(previous) } : null;
 }
 
 function fromLocal(state) {
+  const plane = state.plane || {};
+  const fuel = Number(plane.fuel ?? state.fuel ?? 0);
+  const capacity = Number(plane.fuel_capacity ?? state.fuel_capacity ?? 200);
   return {
-    id: state.game_id, name: state.name, location: { ident: state.location_ident },
-    aircraft: { name: "Starter aircraft" }, status: state.status,
-    money: state.money, reputation: state.reputation, fuel: state.plane.fuel,
-    fuel_capacity: state.plane.fuel_capacity, aircraft_condition: state.plane.condition_pct
+    id: state.game_id || state.id,
+    name: state.name || "New flight",
+    location: { ident: state.location_ident || state.location?.ident || "EFHK" },
+    aircraft: { name: state.aircraft?.name || "Starter aircraft" },
+    status: state.status || "active",
+    money: Number(state.money ?? 0),
+    reputation: Number(state.reputation ?? 0),
+    fuel,
+    fuel_capacity: capacity,
+    aircraft_condition: Number(plane.condition_pct ?? state.aircraft_condition ?? 100),
+    fuel_burn_per_km: Number(plane.fuel_burn_per_km ?? state.fuel_burn_per_km ?? 0.1),
+    speed_kmh: Number(plane.speed_kmh ?? state.speed_kmh ?? 220),
+    cargo_capacity: Number(plane.cargo_capacity ?? state.cargo_capacity ?? 0),
+    game_time: Number(state.game_time ?? 0)
   };
-}
-
-async function requestFlight(path, method) {
-  const response = await fetch(path, { method, headers: { Accept: "application/json" } });
-  if (!response.ok) {
-    const error = new Error("Game server returned HTTP " + response.status + ".");
-    error.status = response.status;
-    throw error;
-  }
-  const flight = await response.json();
-  if (!flight.id || !flight.location?.ident || !flight.aircraft ||
-      [flight.money, flight.reputation, flight.fuel, flight.fuel_capacity, flight.aircraft_condition]
-        .some(value => value == null || !Number.isFinite(Number(value)))) {
-    throw new Error("Incomplete flight data from the server.");
-  }
-  return flight;
 }
 
 function saveFlight(source, flight) {
@@ -42,19 +39,30 @@ function saveFlight(source, flight) {
   return saved;
 }
 
+// Server-side gameplay commands are not available yet, so flights are played
+// and stored on this device. fromLocal() normalizes either state shape.
+const newId = () => globalThis.crypto?.randomUUID?.() ||
+  "local-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+
 async function startFlight() {
-  if (location.protocol !== "file:") {
-    try {
-      return saveFlight("server", await requestFlight("/api/games", "POST"));
-    } catch (error) {
-      if (![404, 405, 501].includes(error.status)) throw error;
-    }
-  }
   const localSaves = read(localKey) || { version: 1, games: [] };
   const game = {
-    game_id: crypto.randomUUID(), name: "New flight", location_ident: "EFHK",
-    status: "active", money: 1000, reputation: 20,
-    plane: { fuel: 100, fuel_capacity: 200, condition_pct: 100 }
+    game_id: newId(),
+    name: "New flight",
+    location_ident: "EFHK",
+    status: "active",
+    money: 1000,
+    reputation: 20,
+    game_time: 0,
+    aircraft: { name: "Starter aircraft" },
+    plane: {
+      fuel: 100,
+      fuel_capacity: 200,
+      condition_pct: 100,
+      fuel_burn_per_km: 0.1,
+      speed_kmh: 220,
+      cargo_capacity: 4200
+    }
   };
   localSaves.games.unshift(game);
   localStorage.setItem(localKey, JSON.stringify(localSaves));
@@ -65,5 +73,5 @@ async function resumeFlight() {
   const saved = lastFlight();
   if (!saved) throw new Error("No saved flight on this device.");
   if (saved.source === "local") return saved;
-  return saveFlight("server", await requestFlight("/api/games/" + encodeURIComponent(saved.flight.id), "GET"));
+  return saveFlight("local", fromLocal(saved.flight));
 }

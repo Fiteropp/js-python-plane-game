@@ -1,7 +1,29 @@
-const CACHE_NAME = 'plane-survival-tiles-v1';
+// Bump this version whenever shell files change so the new worker installs a
+// fresh cache and old caches are removed on activation.
+const CACHE_NAME = 'plane-survival-shell-v4';
 const TILE_CACHE_NAME = 'plane-survival-tile-cache-v1';
 const MAX_TILES = 500;
 const CACHE_DURATION = 30 * 24 * 60 * 60 * 1000; // 30 days
+
+const SHELL_ASSETS = [
+  '/',
+  '/index.html',
+  '/styles.css',
+  '/game-data.js',
+  '/app.js',
+  '/map.js',
+  '/routes.js',
+  '/vendor/leaflet/leaflet.css',
+  '/vendor/leaflet/leaflet.js',
+  '/vendor/leaflet/images/layers.png',
+  '/vendor/leaflet/images/layers-2x.png',
+  '/vendor/leaflet/images/marker-icon.png',
+  '/vendor/leaflet/images/marker-icon-2x.png',
+  '/vendor/leaflet/images/marker-shadow.png',
+  '/vendor/leaflet-markercluster/leaflet.markercluster.js',
+  '/vendor/leaflet-markercluster/MarkerCluster.css',
+  '/vendor/leaflet-markercluster/MarkerCluster.Default.css',
+];
 
 const TILE_HOSTS = [
   'tile.openstreetmap.org',
@@ -37,7 +59,9 @@ async function cacheTile(request, response) {
   headers.set('sw-cached-at', Date.now().toString());
   headers.set('sw-cache-ttl', CACHE_DURATION.toString());
 
-  const cachedResponse = new Response(response.body, {
+  // Build the cached copy from a clone so the original response body stays
+  // intact for the page.
+  const cachedResponse = new Response(response.clone().body, {
     status: response.status,
     statusText: response.statusText,
     headers,
@@ -73,14 +97,9 @@ async function getCachedTile(request) {
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll([
-        '/',
-        '/index.html',
-        '/test-map.html',
-        '/styles.css',
-        '/app.js',
-        '/map.js',
-      ]);
+      // Reload from the network instead of the browser HTTP cache so a new
+      // shell version cannot be installed with stale files.
+      return cache.addAll(SHELL_ASSETS.map(url => new Request(url, { cache: 'reload' })));
     })
   );
   self.skipWaiting();
@@ -113,30 +132,33 @@ self.addEventListener('fetch', (event) => {
 
         try {
           const response = await fetch(request);
-          return cacheTile(request, response.clone());
+          return cacheTile(request, response);
         } catch {
-          const offlineCache = await caches.open(CACHE_NAME);
-          const offline = await offlineCache.match('/');
-          return offline || new Response('Offline', { status: 503 });
+          return new Response('Tile unavailable', { status: 503 });
         }
       })()
     );
     return;
   }
 
-  if (url.origin === location.origin) {
+  if (url.origin === location.origin && !url.pathname.startsWith('/api/')) {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
-        const cached = await cache.match(request);
-        if (cached) return cached;
-
         try {
-          const response = await fetch(request);
+          // Bypass the HTTP cache so shell files always refresh from the
+          // server when online; the Cache Storage copy remains the fallback.
+          const response = await fetch(request, { cache: 'no-store' });
           if (response.ok) cache.put(request, response.clone());
           return response;
         } catch {
-          return cached || new Response('Offline', { status: 503 });
+          const cached = await cache.match(request);
+          if (cached) return cached;
+          if (request.mode === 'navigate') {
+            const shell = await cache.match('/index.html') || await cache.match('/');
+            if (shell) return shell;
+          }
+          return new Response('Offline', { status: 503 });
         }
       })()
     );

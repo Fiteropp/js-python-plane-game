@@ -406,6 +406,7 @@ def get_airports():
             cursor.execute(
                 """
                 SELECT a.ident, a.name, a.latitude_deg, a.longitude_deg,
+                       a.iso_country, a.municipality, a.iata_code,
                        pa.fuel_buy_price, pa.fuel_sell_price
                 FROM airport AS a
                 JOIN playable_airport AS pa
@@ -425,6 +426,9 @@ def get_airports():
                 "name": row["name"],
                 "latitude_deg": float(row["latitude_deg"]),
                 "longitude_deg": float(row["longitude_deg"]),
+                "iso_country": row["iso_country"],
+                "municipality": row["municipality"],
+                "iata_code": row["iata_code"],
                 "fuel_buy_price": float(row["fuel_buy_price"]),
                 "fuel_sell_price": float(row["fuel_sell_price"])
             })

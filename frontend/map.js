@@ -1,84 +1,698 @@
 const MapApp = (function() {
   let map = null;
+  let tileLayer = null;
   let markersCluster = null;
   let planeMarker = null;
-  let routePolyline = null;
-  let airportMarkers = {};
+  let routeLayer = null;
+  let flightLayer = null;
+  let arcsLayer = null;
   let allAirports = [];
+  let airportIndex = {};
   let currentAirportIdent = null;
-  let gameId = null;
-  let playerKey = null;
-  let gameState = null;
   let airportAccess = {};
+  let currentFlight = null;
+  let initialized = false;
+  let loadingAirports = null;
 
-  const ACCENT_BLUE = '#3688eb';
-  const MARKER_STROKE = '#deddda';
-  const MARKER_FILL = '#ffffff';
+  const ACCENT_BLUE = "#3688eb";
+  const MARKER_STROKE = "#deddda";
+  const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+  const ARC_MIN_ZOOM = 6;
+  const ARC_COUNT = 8;
+  const PLANE_PATH = "M276.3500061035156,293.3999938964844L275,287.25L277.625,284.625C278.75,283.5,279.125,282,278.75,281.25C278,280.875,276.5,281.25,275.375,282.375L272.75,285L266.6000061035156,283.6499938964844C266.2250061035156,283.57501220703125,265.92498779296875,283.7250061035156,265.7749938964844,284.0249938964844L265.54998779296875,284.3999938964844C265.3999938964844,284.7749938964844,265.4750061035156,285.1499938964844,265.7749938964844,285.375L269.75,288L268.25,290.25L266,290.25L265.25,291L267.5,292.5L269,294.75L269.75,294L269.75,291.75L272,290.25L274.625,294.2250061035156C274.8500061035156,294.5249938964844,275.2250061035156,294.6000061035156,275.6000061035156,294.45001220703125L275.9750061035156,294.29998779296875C276.2749938964844,294.07501220703125,276.42498779296875,293.7749938964844,276.3500061035156,293.3999938964844Z";
 
-  function createAirportIcon(locked = false, isCurrent = false) {
-    const size = isCurrent ? 24 : 18;
-    const strokeWidth = isCurrent ? 2 : 1.5;
-    const fill = locked ? '#f5f5f5' : MARKER_FILL;
-    const stroke = locked ? '#bdbdbd' : MARKER_STROKE;
-    const opacity = locked ? 0.6 : 1;
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, character => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[character]);
+  }
 
-    const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="opacity: ${opacity};">
-        <circle cx="${size/2}" cy="${size/2}" r="${size/2 - strokeWidth/2}" 
-                fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/>
-        ${isCurrent ? `<circle cx="${size/2}" cy="${size/2}" r="${size/2 - 4}" fill="${ACCENT_BLUE}"/>` : ''}
-      </svg>
-    `.trim();
+  function formatNumber(value) {
+    return Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
+  }
 
-    return L.divIcon({
-      className: 'airport-marker-custom',
-      html: svg,
-      iconSize: [size, size],
-      iconAnchor: [size/2, size/2],
-      popupAnchor: [0, -size/2]
-    });
+  function currentIdent(flight) {
+    return flight?.location_ident || flight?.location?.ident || null;
+  }
+
+  function currentGameTime() {
+    return Number(currentFlight?.game_time || 0);
+  }
+
+  function isAirportLocked(ident) {
+    const access = airportAccess[ident];
+    if (!access || !access.is_locked) return false;
+    const until = access.locked_until_game_time;
+    const visit = access.unlock_at_visit_seq;
+    if (until == null && visit == null) return true;
+    if (until != null && currentGameTime() < Number(until)) return true;
+    return false;
   }
 
   function createPlaneIcon() {
     const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24">
-        <circle cx="12" cy="12" r="11" fill="${ACCENT_BLUE}" opacity="0.15"/>
-        <path d="M2.5 19h19l-5.5-6.5L12 4l5.5 6.5L21.5 19H2.5z" fill="${ACCENT_BLUE}"/>
+      <svg class="plane-svg" xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+        <circle cx="18" cy="18" r="17.25" fill="#ffffff" stroke="${MARKER_STROKE}" stroke-width="1.5"/>
+        <svg x="9" y="9" width="18" height="18" viewBox="263 279 18 18">
+          <path d="${PLANE_PATH}" fill="${ACCENT_BLUE}"/>
+        </svg>
       </svg>
     `.trim();
 
     return L.divIcon({
-      className: 'plane-marker-custom',
+      className: "plane-marker-icon",
       html: svg,
-      iconSize: [28, 28],
-      iconAnchor: [14, 14],
-      popupAnchor: [0, -14]
+      iconSize: [36, 36],
+      iconAnchor: [18, 18],
+      popupAnchor: [0, -18]
+    });
+  }
+
+  function createAirportIcon(unavailable = false) {
+    const stroke = unavailable ? "#7d7a75" : ACCENT_BLUE;
+    const fill = unavailable ? "#f6f5f4" : "#ffffff";
+    const opacity = unavailable ? 0.8 : 1;
+    const svg = `
+      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" style="opacity:${opacity}">
+        <circle cx="9" cy="9" r="4.25" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>
+      </svg>
+    `.trim();
+
+    return L.divIcon({
+      className: "airport-marker-icon",
+      html: svg,
+      iconSize: [18, 18],
+      iconAnchor: [9, 9],
+      popupAnchor: [0, -9]
     });
   }
 
   function createClusterIcon(count) {
-    let size = 'small';
-    if (count >= 100) size = 'large';
-    else if (count >= 10) size = 'medium';
+    const zoom = map ? map.getZoom() : 2;
+    if (zoom < 2.2) {
+      return L.divIcon({
+        className: "airport-cluster-icon",
+        html: `<div style="width:10px;height:10px;border-radius:50%;background:#fff;border:1.5px solid ${ACCENT_BLUE};"></div>`,
+        iconSize: [10, 10],
+        iconAnchor: [5, 5]
+      });
+    }
 
-    const dimensions = { small: 36, medium: 44, large: 52 };
-    const d = dimensions[size];
-    const fontSize = { small: 12, medium: 14, large: 16 }[size];
+    let size = 32;
+    if (count >= 100) size = 44;
+    else if (count >= 10) size = 38;
+    const fontSize = count >= 1000 ? 10 : count >= 100 ? 11 : 12;
 
     return L.divIcon({
-      html: `
-        <div class="marker-cluster-${size}" style="
-          width: ${d}px; height: ${d}px; border-radius: 50%;
-          background: ${ACCENT_BLUE}; border: 2px solid white;
-          display: flex; align-items: center; justify-content: center;
-          box-shadow: 0 2px 8px rgba(54, 136, 235, 0.4);
-          font-size: ${fontSize}px; font-weight: 600; color: white;
-        ">${count}</div>
-      `,
-      className: 'marker-cluster-custom',
-      iconSize: [d, d],
-      iconAnchor: [d/2, d/2]
+      className: "airport-cluster-icon",
+      html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:#fff;border:1.5px solid ${MARKER_STROKE};box-shadow:0 2px 8px rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;color:${ACCENT_BLUE};font-size:${fontSize}px;font-weight:600;">${count}</div>`,
+      iconSize: [size, size],
+      iconAnchor: [size / 2, size / 2]
     });
+  }
+
+  function setMapStatus(text) {
+    const status = document.getElementById("map-status");
+    if (!status) return;
+    status.textContent = text || "";
+    status.hidden = !text;
+  }
+
+  function showMapFallback(message) {
+    const fallback = document.getElementById("map-fallback");
+    if (!fallback) return;
+    const paragraph = fallback.querySelector("p");
+    if (paragraph && message) paragraph.textContent = message;
+    fallback.hidden = false;
+  }
+
+  function hideMapFallback() {
+    const fallback = document.getElementById("map-fallback");
+    if (fallback) fallback.hidden = true;
+  }
+
+  function initMap() {
+    if (initialized) {
+      map.invalidateSize();
+      return;
+    }
+    if (typeof L === "undefined") throw new Error("Leaflet failed to load.");
+
+    const worldBounds = L.latLngBounds([[-85.0511, -180], [85.0511, 180]]);
+    map = L.map("map", {
+      center: [20, 20],
+      zoom: 3,
+      minZoom: 3,
+      maxZoom: 11,
+      zoomSnap: 0.5,
+      zoomDelta: 0.5,
+      zoomControl: false,
+      attributionControl: true,
+      maxBounds: worldBounds,
+      maxBoundsViscosity: 0.8,
+      scrollWheelZoom: true,
+      worldCopyJump: false
+    });
+    map.attributionControl.setPrefix(false);
+
+    tileLayer = L.tileLayer(TILE_URL, {
+      minZoom: 2,
+      maxZoom: 19,
+      crossOrigin: true,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+    }).addTo(map);
+
+    map.createPane("routeArcs");
+    map.getPane("routeArcs").style.zIndex = 450;
+
+    arcsLayer = L.layerGroup().addTo(map);
+
+    markersCluster = L.markerClusterGroup({
+      spiderfyOnMaxZoom: true,
+      showCoverageOnHover: false,
+      zoomToBoundsOnClick: true,
+      maxClusterRadius: 55,
+      disableClusteringAtZoom: 6,
+      chunkedLoading: true,
+      removeOutsideVisibleBounds: true,
+      iconCreateFunction: cluster => createClusterIcon(cluster.getChildCount())
+    });
+    map.addLayer(markersCluster);
+
+    planeMarker = L.marker([0, 0], {
+      icon: createPlaneIcon(),
+      zIndexOffset: 1000,
+      keyboard: false,
+      opacity: 0
+    }).addTo(map);
+
+    map.on("zoomend", renderArcs);
+    window.addEventListener("resize", () => {
+      if (map) map.invalidateSize();
+    });
+
+    initialized = true;
+  }
+
+  function normalizeAirports(rows) {
+    return (rows || [])
+      .map(row => ({
+        ...row,
+        latitude_deg: Number(row.latitude_deg),
+        longitude_deg: Number(row.longitude_deg),
+        active: row.is_active == null ? true : Boolean(Number(row.is_active))
+      }))
+      .filter(row => Number.isFinite(row.latitude_deg) && Number.isFinite(row.longitude_deg));
+  }
+
+  async function loadAirports() {
+    if (allAirports.length) return allAirports;
+    if (loadingAirports) return loadingAirports;
+
+    loadingAirports = (async () => {
+      setMapStatus("Loading airports…");
+      let rows = null;
+      for (const url of ["/api/v1/airports", "/api/airports"]) {
+        try {
+          const response = await fetch(url, { headers: { Accept: "application/json" } });
+          if (!response.ok) continue;
+          const data = await response.json();
+          rows = data.airports || data;
+          break;
+        } catch (error) {
+          console.warn("Airport request failed:", url, error);
+        }
+      }
+      if (!rows) throw new Error("Airport data is unavailable.");
+
+      allAirports = normalizeAirports(rows);
+      airportIndex = {};
+      for (const airport of allAirports) airportIndex[airport.ident] = airport;
+      setMapStatus("");
+      return allAirports;
+    })();
+
+    try {
+      return await loadingAirports;
+    } finally {
+      loadingAirports = null;
+    }
+  }
+
+  function updatePlaneMarker() {
+    if (!planeMarker) return;
+    const airport = airportIndex[currentAirportIdent];
+    if (!airport) {
+      planeMarker.setOpacity(0);
+      return;
+    }
+    planeMarker.setLatLng([airport.latitude_deg, airport.longitude_deg]);
+    planeMarker.setOpacity(1);
+  }
+
+  function setPlaneRotation(degrees) {
+    const glyph = planeMarker?.getElement()?.querySelector(".plane-svg");
+    if (glyph) glyph.style.transform = "rotate(" + degrees.toFixed(1) + "deg)";
+  }
+
+  function pathPoint(projected, progress) {
+    const scaled = Math.max(0, Math.min(1, progress)) * (projected.length - 1);
+    const index = Math.min(projected.length - 2, Math.floor(scaled));
+    const local = scaled - index;
+    const start = projected[index];
+    const end = projected[index + 1] || start;
+    return L.point(start.x + (end.x - start.x) * local, start.y + (end.y - start.y) * local);
+  }
+
+  function pathHeading(projected, progress) {
+    const back = pathPoint(projected, Math.max(0, progress - 0.004));
+    const ahead = pathPoint(projected, Math.min(1, progress + 0.004));
+    const dx = ahead.x - back.x;
+    const dy = ahead.y - back.y;
+    if (!dx && !dy) return 0;
+    // The plane glyph points north-east at rest, so remove its 45° offset.
+    return Math.atan2(dx, -dy) * 180 / Math.PI - 45;
+  }
+
+  function arcPoints(from, to) {
+    const p0 = map.project([from.latitude_deg, from.longitude_deg], 0);
+    const p1 = map.project([to.latitude_deg, to.longitude_deg], 0);
+    const dx = p1.x - p0.x;
+    const dy = p1.y - p0.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const bend = length * 0.09;
+    const control = L.point(
+      (p0.x + p1.x) / 2 - (dy / length) * bend,
+      (p0.y + p1.y) / 2 + (dx / length) * bend
+    );
+    const points = [];
+    for (let step = 0; step <= 32; step += 1) {
+      const t = step / 32;
+      const inverse = 1 - t;
+      points.push(map.unproject([
+        inverse * inverse * p0.x + 2 * inverse * t * control.x + t * t * p1.x,
+        inverse * inverse * p0.y + 2 * inverse * t * control.y + t * t * p1.y
+      ], 0));
+    }
+    return points;
+  }
+
+  function closestAirports(origin, count) {
+    return allAirports
+      .filter(airport => airport.ident !== origin.ident && airport.active)
+      .map(airport => ({
+        airport,
+        km: haversineDistance(origin.latitude_deg, origin.longitude_deg, airport.latitude_deg, airport.longitude_deg)
+      }))
+      .sort((a, b) => a.km - b.km)
+      .slice(0, count);
+  }
+
+  function renderArcs() {
+    if (!map || !arcsLayer) return;
+    arcsLayer.clearLayers();
+    if (map.getZoom() < ARC_MIN_ZOOM) return;
+    const game = document.getElementById("game");
+    if (game?.classList.contains("planning") || game?.classList.contains("in-flight")) return;
+    const origin = airportIndex[currentAirportIdent];
+    if (!origin) return;
+
+    for (const { airport } of closestAirports(origin, ARC_COUNT)) {
+      const points = arcPoints(origin, airport);
+      arcsLayer.addLayer(L.polyline(points, {
+        pane: "routeArcs",
+        className: "route-arc-casing",
+        color: "#ffffff",
+        weight: 4,
+        opacity: 0.65,
+        lineCap: "round",
+        interactive: false
+      }));
+      arcsLayer.addLayer(L.polyline(points, {
+        pane: "routeArcs",
+        className: "route-arc",
+        color: ACCENT_BLUE,
+        weight: 1.8,
+        opacity: 0.6,
+        dashArray: "3 7",
+        lineCap: "round",
+        interactive: false
+      }));
+    }
+  }
+
+  function hideArcs() {
+    if (arcsLayer) arcsLayer.clearLayers();
+  }
+
+  function airportPopupHtml(airport) {
+    const info = typeof window.getAirportFlightInfo === "function"
+      ? window.getAirportFlightInfo(airport.ident)
+      : null;
+    const distance = info?.distance_km ?? haversineDistance(
+      airportIndex[currentAirportIdent]?.latitude_deg,
+      airportIndex[currentAirportIdent]?.longitude_deg,
+      airport.latitude_deg,
+      airport.longitude_deg
+    );
+    const originCode = airportCode(currentAirportIdent);
+    const region = airportMeta(airport.ident);
+    const code = airportCode(airport.ident);
+
+    let html =
+      `<div class="airport-popup">` +
+        `<div class="popup-heading"><span class="popup-code">${escapeHtml(code)}</span>` +
+        `<strong class="popup-name">${escapeHtml(airport.name || code)}</strong></div>` +
+        `<div class="popup-meta">${escapeHtml(region)}</div>` +
+        `<div class="popup-distance">${formatNumber(distance)} km from ${escapeHtml(originCode)}` +
+        (info?.flyable ? ` · ${Number(info.fuel_required).toLocaleString("en-US", { maximumFractionDigits: 2 })} L` : "") +
+        `</div>`;
+
+    if (info?.note) html += `<div class="popup-note">${escapeHtml(info.note)}</div>`;
+
+    if (info?.via) {
+      const stops = info.via.stops.length;
+      html += `<div class="popup-via">${formatNumber(info.via.distance_km)} km via ${stops} ` +
+        `stop${stops === 1 ? "" : "s"}</div>` +
+        `<div class="popup-path">${escapeHtml(info.via.codes.join(" → "))}</div>`;
+    } else if (info && !info.flyable && !info.note && airport.active) {
+      html += `<div class="popup-note">No multi-leg route is available for this aircraft.</div>`;
+    }
+
+    if (info?.flyable) {
+      html += `<button type="button" class="btn btn-primary btn-sm popup-fly" data-fly-airport="${escapeHtml(airport.ident)}">Fly there</button>`;
+    }
+
+    html += `</div>`;
+    return html;
+  }
+
+  function showAirportPopup(airport) {
+    if (!map) return;
+    const popup = L.popup({
+      closeButton: true,
+      autoPan: true,
+      keepInView: true,
+      maxWidth: 300,
+      minWidth: 220,
+      className: "airport-popup-wrap"
+    })
+      .setLatLng([airport.latitude_deg, airport.longitude_deg])
+      .setContent(airportPopupHtml(airport))
+      .openOn(map);
+
+    const button = popup.getElement()?.querySelector(".popup-fly");
+    if (button) {
+      button.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        popup.close();
+        if (typeof window.flyToAirport === "function") window.flyToAirport(airport.ident);
+      });
+    }
+  }
+
+  function onAirportClick(airport) {
+    if (!airport || airport.ident === currentAirportIdent) return;
+    showAirportPopup(airport);
+  }
+
+  function renderAirportMarkers() {
+    if (!markersCluster) return;
+
+    markersCluster.clearLayers();
+    const markers = [];
+    for (const airport of allAirports) {
+      if (airport.ident === currentAirportIdent) continue;
+      const unavailable = !airport.active || isAirportLocked(airport.ident);
+      const marker = L.marker([airport.latitude_deg, airport.longitude_deg], {
+        icon: createAirportIcon(unavailable),
+        title: `${airport.ident} — ${airport.name || ""}`,
+        alt: `${airport.ident} ${airport.name || ""}`,
+        keyboard: true,
+        riseOnHover: true,
+        riseOffset: 500
+      });
+
+      marker.bindTooltip(`${airportCode(airport.ident)} · ${airport.name || ""}`, {
+        className: "airport-tooltip",
+        direction: "top",
+        offset: [0, -6],
+        opacity: 1
+      });
+      marker.on("click", () => onAirportClick(airport));
+      markers.push(marker);
+    }
+
+    markersCluster.addLayers(markers);
+    updatePlaneMarker();
+  }
+
+  function resetView() {
+    if (!map) return;
+    map.invalidateSize();
+    const airport = airportIndex[currentAirportIdent];
+    if (airport) {
+      map.setView([airport.latitude_deg, airport.longitude_deg], 4, { animate: false });
+    } else {
+      map.setView([20, 20], 3, { animate: false });
+    }
+    renderArcs();
+  }
+
+  function setAirportMarkersVisible(visible) {
+    if (!markersCluster || !map) return;
+    if (visible && !map.hasLayer(markersCluster)) markersCluster.addTo(map);
+    if (!visible && map.hasLayer(markersCluster)) map.removeLayer(markersCluster);
+  }
+
+  function clearRoute() {
+    if (routeLayer) {
+      routeLayer.remove();
+      routeLayer = null;
+    }
+    setAirportMarkersVisible(true);
+    renderArcs();
+  }
+
+  function previewRoute(ident) {
+    if (!map) return;
+    const from = airportIndex[currentAirportIdent];
+    const to = airportIndex[ident];
+    clearRoute();
+    if (!from || !to) return;
+
+    const origin = [from.latitude_deg, from.longitude_deg];
+    const destination = [to.latitude_deg, to.longitude_deg];
+    const points = arcPoints(from, to);
+    const midpoint = points[Math.floor(points.length / 2)];
+    const line = L.polyline(points, {
+      color: ACCENT_BLUE,
+      weight: 2,
+      opacity: 0.9,
+      dashArray: "7 7",
+      lineCap: "round",
+      lineJoin: "round"
+    });
+
+    hideArcs();
+    setAirportMarkersVisible(false);
+    map.fitBounds(L.latLngBounds([origin, destination]), {
+      padding: [64, 64],
+      maxZoom: 7,
+      animate: false
+    });
+    routeLayer = L.layerGroup([
+      line,
+      L.circleMarker(origin, {
+        radius: 5, color: ACCENT_BLUE, weight: 1.5, fillColor: ACCENT_BLUE, fillOpacity: 1
+      }),
+      L.circleMarker(destination, {
+        radius: 5, color: ACCENT_BLUE, weight: 1.5, fillColor: "#ffffff", fillOpacity: 1
+      }),
+      L.tooltip({ permanent: true, direction: "bottom", className: "route-label", offset: [0, 7], opacity: 1 })
+        .setLatLng(midpoint).setContent(airportCode(from.ident) + " → " + airportCode(to.ident))
+    ]).addTo(map);
+  }
+
+  function buildFlightRoute(from, to, points) {
+    const origin = [from.latitude_deg, from.longitude_deg];
+    const destination = [to.latitude_deg, to.longitude_deg];
+    return L.layerGroup([
+      L.polyline(points, {
+        pane: "routeArcs",
+        color: "#ffffff",
+        weight: 5,
+        opacity: 0.7,
+        lineCap: "round",
+        interactive: false
+      }),
+      L.polyline(points, {
+        pane: "routeArcs",
+        color: ACCENT_BLUE,
+        weight: 2,
+        opacity: 0.95,
+        dashArray: "5 7",
+        lineCap: "round",
+        lineJoin: "round",
+        interactive: false
+      }),
+      L.circleMarker(origin, {
+        radius: 4.5, color: ACCENT_BLUE, weight: 1.5, fillColor: ACCENT_BLUE, fillOpacity: 1, interactive: false
+      }),
+      L.circleMarker(destination, {
+        radius: 5, color: ACCENT_BLUE, weight: 2, fillColor: "#ffffff", fillOpacity: 1, interactive: false
+      }),
+      L.tooltip({ permanent: true, direction: "bottom", className: "route-label", offset: [0, 7], opacity: 1 })
+        .setLatLng(origin).setContent(airportCode(from.ident)),
+      L.tooltip({ permanent: true, direction: "top", className: "route-label", offset: [0, -7], opacity: 1 })
+        .setLatLng(destination).setContent(airportCode(to.ident))
+    ]).addTo(map);
+  }
+
+  function animateFlight(originIdent, destinationIdent, durationMs, onProgress) {
+    return new Promise(resolve => {
+      const from = airportIndex[originIdent] || airportIndex[currentAirportIdent];
+      const to = airportIndex[destinationIdent];
+      const draw = Boolean(map && planeMarker && from && to);
+      let projected = null;
+
+      if (draw) {
+        map.closePopup();
+        clearRoute();
+        hideArcs();
+        setAirportMarkersVisible(false);
+        if (flightLayer) {
+          flightLayer.remove();
+          flightLayer = null;
+        }
+        const points = arcPoints(from, to);
+        projected = points.map(point => map.project(point, 0));
+        flightLayer = buildFlightRoute(from, to, points);
+        planeMarker.setLatLng([from.latitude_deg, from.longitude_deg]);
+        planeMarker.setOpacity(1);
+        setPlaneRotation(pathHeading(projected, 0));
+      }
+
+      const duration = Math.max(0, Number(durationMs) || 0);
+      const started = performance.now();
+
+      function frame(now) {
+        const progress = duration === 0 ? 1 : Math.min(1, (now - started) / duration);
+        if (draw) {
+          planeMarker.setLatLng(map.unproject(pathPoint(projected, progress), 0));
+          setPlaneRotation(pathHeading(projected, progress));
+        }
+        if (typeof onProgress === "function") onProgress(progress);
+        if (progress < 1) {
+          requestAnimationFrame(frame);
+          return;
+        }
+        if (draw) {
+          if (flightLayer) {
+            flightLayer.remove();
+            flightLayer = null;
+          }
+          setAirportMarkersVisible(true);
+          renderArcs();
+        }
+        resolve();
+      }
+
+      requestAnimationFrame(frame);
+    });
+  }
+
+  function setFlight(flight) {
+    currentFlight = flight || null;
+    const ident = currentIdent(flight);
+    const changed = ident !== currentAirportIdent;
+    currentAirportIdent = ident;
+    airportAccess = {};
+    for (const access of flight?.airport_access || []) {
+      if (access?.airport_ident) airportAccess[access.airport_ident] = access;
+    }
+
+    if (initialized) {
+      if (changed) renderAirportMarkers();
+      else updatePlaneMarker();
+      renderArcs();
+      if (changed) map?.closePopup();
+    }
+    if (typeof window.updatePanel === "function") window.updatePanel(flight);
+  }
+
+  async function show(flight) {
+    setFlight(flight);
+    try {
+      initMap();
+      hideMapFallback();
+    } catch (error) {
+      console.error("Failed to initialize the map:", error);
+      showMapFallback(error.message || "Map unavailable");
+      setMapStatus("");
+      return;
+    }
+    try {
+      await loadAirports();
+      renderAirportMarkers();
+    } catch (error) {
+      console.warn("Failed to load airports:", error);
+      setMapStatus("Airport data unavailable");
+    }
+    resetView();
+    updatePlaneMarker();
+    renderArcs();
+    if (typeof window.updatePanel === "function") window.updatePanel(flight);
+  }
+
+  function getAirport(ident) {
+    return airportIndex[ident] || null;
+  }
+
+  function getAirports() {
+    return allAirports;
+  }
+
+  function getView() {
+    if (!map) return null;
+    const center = map.getCenter();
+    return { lat: center.lat, lng: center.lng, zoom: map.getZoom() };
+  }
+
+  function airportName(ident) {
+    return airportIndex[ident]?.name || "";
+  }
+
+  function countryName(code) {
+    if (!code) return "";
+    try {
+      return new Intl.DisplayNames(["en"], { type: "region" }).of(code) || code;
+    } catch {
+      return code;
+    }
+  }
+
+  function airportCode(ident) {
+    const airport = airportIndex[ident];
+    return airport?.iata_code || ident || "";
+  }
+
+  function airportMeta(ident) {
+    const airport = airportIndex[ident];
+    if (!airport) return ident || "";
+    const region = countryName(airport.iso_country) || airport.municipality || "";
+    return [airportCode(ident), region].filter(Boolean).join(" · ");
+  }
+
+  function focusAirport(ident, zoom = 5) {
+    const airport = airportIndex[ident];
+    if (!map || !airport) return;
+    map.setView([airport.latitude_deg, airport.longitude_deg], Math.max(map.getZoom(), zoom), { animate: true });
+  }
+
+  function closePopup() {
+    if (map) map.closePopup();
   }
 
   function haversineDistance(lat1, lon1, lat2, lon2) {
@@ -93,417 +707,27 @@ const MapApp = (function() {
     return Math.round(R * c * 100) / 100;
   }
 
-  function formatDistance(km) {
-    return `${km.toFixed(2)} km`;
-  }
-
-  function formatGameTime(minutes) {
-    const h = Math.floor(minutes / 60);
-    const m = minutes % 60;
-    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
-  }
-
-  function isAirportLocked(ident) {
-    const access = airportAccess[ident];
-    if (!access) return false;
-    if (access.is_locked === 0 || access.is_locked === false) return false;
-    if (access.locked_until_game_time === null || access.locked_until_game_time === undefined) return true;
-    return gameState && gameState.game_time < access.locked_until_game_time;
-  }
-
-  function getLockRemainingMinutes(ident) {
-    const access = airportAccess[ident];
-    if (!access || access.locked_until_game_time === null) return null;
-    if (!gameState) return null;
-    const remaining = access.locked_until_game_time - gameState.game_time;
-    return remaining > 0 ? remaining : 0;
-  }
-
-  function createAirportPopup(airport) {
-    const locked = isAirportLocked(airport.ident);
-    const remaining = getLockRemainingMinutes(airport.ident);
-    let content = `
-      <div class="airport-popup" style="min-width: 200px; padding: 4px;">
-        <strong style="font-size: 13px; color: #1a1a1a;">${airport.ident}</strong> 
-        <span style="font-size: 12px; color: #6b6b6b;">${airport.name}</span><br>
-        <span style="font-size: 11px; color: #6b6b6b;">Fuel Buy:</span> 
-        <span style="font-size: 11px; font-weight: 500; color: #1a1a1a;">${airport.fuel_buy_price.toFixed(4)}</span> credits/L<br>
-        <span style="font-size: 11px; color: #6b6b6b;">Fuel Sell:</span> 
-        <span style="font-size: 11px; font-weight: 500; color: #1a1a1a;">${airport.fuel_sell_price.toFixed(4)}</span> credits/L
-    `;
-    if (locked && remaining !== null) {
-      content += `<br><span style="font-size: 11px; color: #999;">🔒 Locked ${remaining} min</span>`;
-    } else if (airport.ident === currentAirportIdent) {
-      content += `<br><span style="font-size: 11px; font-weight: 500; color: ${ACCENT_BLUE};">✈ Current location</span>`;
-    }
-    content += '</div>';
-    return content;
-  }
-
-  function generateCurvePoints(lat1, lon1, lat2, lon2, curveFactor = 0.3) {
-    const midLat = (lat1 + lat2) / 2;
-    const midLon = (lon1 + lon2) / 2;
-    
-    const dLat = lat2 - lat1;
-    const dLon = lon2 - lon1;
-    const distance = Math.sqrt(dLat * dLat + dLon * dLon);
-    
-    const perpLat = -dLon * curveFactor;
-    const perpLon = dLat * curveFactor;
-    
-    const controlLat = midLat + perpLat * (distance / 10);
-    const controlLon = midLon + perpLon * (distance / 10);
-    
-    const points = [];
-    const steps = 20;
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const mt = 1 - t;
-      const lat = mt * mt * lat1 + 2 * mt * t * controlLat + t * t * lat2;
-      const lon = mt * mt * lon1 + 2 * mt * t * controlLon + t * t * lon2;
-      points.push([lat, lon]);
-    }
-    return points;
-  }
-
-  function onAirportClick(airport) {
-    if (airport.ident === currentAirportIdent) return;
-
-    const locked = isAirportLocked(airport.ident);
-    if (locked) {
-      const remaining = getLockRemainingMinutes(airport.ident);
-      alert(`Airport ${airport.ident} is locked for ${remaining} more minutes.`);
-      return;
-    }
-
-    if (routePolyline) {
-      map.removeLayer(routePolyline);
-    }
-
-    const current = allAirports.find(a => a.ident === currentAirportIdent);
-    if (!current) return;
-
-    const distance = haversineDistance(current.latitude_deg, current.longitude_deg, airport.latitude_deg, airport.longitude_deg);
-
-    const curvePoints = generateCurvePoints(
-      current.latitude_deg, current.longitude_deg,
-      airport.latitude_deg, airport.longitude_deg
-    );
-
-    routePolyline = L.polyline(curvePoints, {
-      color: ACCENT_BLUE,
-      weight: 2.5,
-      opacity: 0.85,
-      lineCap: 'round',
-      lineJoin: 'round',
-      dashArray: '8, 6',
-      dashOffset: 0
-    }).addTo(map);
-
-    const animDash = () => {
-      let offset = 0;
-      const animate = () => {
-        offset -= 0.5;
-        if (routePolyline) {
-          routePolyline.setStyle({ dashOffset: offset });
-          requestAnimationFrame(animate);
-        }
-      };
-      animate();
-    };
-    animDash();
-
-    map.fitBounds(routePolyline.getBounds().pad(0.12), { maxZoom: 6 });
-  }
-
-  function updateHUD() {
-    if (!gameState) return;
-    
-    const timeDisplay = document.getElementById('game-time-display');
-    if (timeDisplay) {
-      timeDisplay.textContent = formatGameTime(gameState.game_time || 0);
-    }
-
-    const speedDisplay = document.getElementById('game-speed-display');
-    if (speedDisplay) {
-      speedDisplay.textContent = '1x';
-    }
-
-    const gameNameDisplay = document.getElementById('game-name-display');
-    if (gameNameDisplay && gameState.name) {
-      gameNameDisplay.textContent = gameState.name;
-      gameNameDisplay.style.display = 'inline';
-    }
-  }
-
-  function updateAirportCard() {
-    if (!gameState || !currentAirportIdent) return;
-
-    const current = allAirports.find(a => a.ident === currentAirportIdent);
-    if (!current) return;
-
-    const plane = gameState.plane || {};
-    const market = gameState.market || {};
-
-    document.getElementById('current-airport-name').textContent = current.name;
-    document.getElementById('current-airport-meta').textContent = `${current.ident} • ${current.latitude_deg.toFixed(4)}, ${current.longitude_deg.toFixed(4)}`;
-
-    const jobsDot = document.getElementById('jobs-status-dot');
-    const jobsLabel = document.getElementById('jobs-status-label');
-    const hasDelivery = gameState.active_delivery !== null;
-    if (jobsDot) {
-      jobsDot.classList.toggle('inactive', !hasDelivery);
-    }
-    if (jobsLabel) {
-      jobsLabel.textContent = hasDelivery ? 'Active delivery' : 'No jobs available';
-    }
-
-    document.getElementById('airport-fuel-price').textContent = `Buy ${market.buy_price?.toFixed(4) ?? '—'} / Sell ${market.sell_price?.toFixed(4) ?? '—'}`;
-    
-    const conditionPct = plane.condition_pct || 0;
-    const repairCost = plane.repair_cost_per_point || 0;
-    document.getElementById('airport-condition-price').textContent = `${conditionPct.toFixed(1)}% • ${repairCost.toFixed(2)}/pt`;
-  }
-
-  function updateFuelCard() {
-    if (!gameState) return;
-    const plane = gameState.plane || {};
-
-    const fuel = plane.fuel || 0;
-    const fuelCapacity = plane.fuel_capacity || 0;
-    const fuelPct = fuelCapacity > 0 ? (fuel / fuelCapacity * 100) : 0;
-    const fuelBurn = plane.fuel_burn_per_km || 0;
-    const range = fuelBurn > 0 ? (fuel / fuelBurn) : 0;
-
-    document.getElementById('fuel-current').textContent = fuel.toFixed(1);
-    document.getElementById('fuel-capacity').textContent = `/ ${fuelCapacity.toFixed(1)} L`;
-    document.getElementById('fuel-fill').style.width = `${Math.min(100, fuelPct)}%`;
-    document.getElementById('fuel-range').textContent = `Range: ${Math.round(range)} km`;
-    document.getElementById('fuel-burn').textContent = `Burn: ${fuelBurn.toFixed(4)} L/km`;
-  }
-
-  function updatePlaneCard() {
-    if (!gameState) return;
-    const plane = gameState.plane || {};
-
-    document.getElementById('plane-name').textContent = plane.name || '—';
-    document.getElementById('plane-model').textContent = plane.model || '—';
-
-    const conditionPct = plane.condition_pct || 0;
-    document.getElementById('durability-fill').style.width = `${Math.min(100, conditionPct)}%`;
-  }
-
-  function updatePlayerCard() {
-    if (!gameState) return;
-
-    document.getElementById('player-level').textContent = Math.max(1, Math.floor((gameState.reputation || 0) / 10) + 1);
-    document.getElementById('player-reputation').textContent = gameState.reputation || 0;
-    document.getElementById('reputation-fill').style.width = `${Math.min(100, gameState.reputation || 0)}%`;
-    document.getElementById('player-balance').textContent = (gameState.money || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' cr';
-  }
-
-  function updateAllUI() {
-    updateHUD();
-    updateAirportCard();
-    updateFuelCard();
-    updatePlaneCard();
-    updatePlayerCard();
-  }
-
-  function renderAirportMarkers() {
-    if (!markersCluster) return;
-
-    markersCluster.clearLayers();
-    airportMarkers = {};
-
-    allAirports.forEach(airport => {
-      if (airport.ident === currentAirportIdent) return;
-
-      const locked = isAirportLocked(airport.ident);
-      const icon = createAirportIcon(locked, false);
-
-      const marker = L.marker([airport.latitude_deg, airport.longitude_deg], {
-        icon: icon,
-        title: `${airport.ident} - ${airport.name}`,
-        riseOnHover: true,
-        riseOffset: 500
-      });
-
-      marker.bindPopup(createAirportPopup(airport), {
-        closeButton: false,
-        className: 'custom-popup'
-      });
-
-      marker.on('click', () => onAirportClick(airport));
-      marker.on('mouseover', () => {
-        if (!locked && airport.ident !== currentAirportIdent) {
-          marker.setIcon(createAirportIcon(false, true));
-        }
-      });
-      marker.on('mouseout', () => {
-        if (!locked && airport.ident !== currentAirportIdent) {
-          marker.setIcon(createAirportIcon(locked, false));
-        }
-      });
-
-      airportMarkers[airport.ident] = marker;
-      markersCluster.addLayer(marker);
-    });
-
-    if (planeMarker && currentAirportIdent) {
-      const current = allAirports.find(a => a.ident === currentAirportIdent);
-      if (current) {
-        planeMarker.setLatLng([current.latitude_deg, current.longitude_deg]);
-        planeMarker.setOpacity(1);
-      }
-    }
-  }
-
-  async function fetchAirports() {
-    try {
-      const res = await fetch('/api/v1/airports');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      allAirports = data.airports || data;
-      return allAirports;
-    } catch (err) {
-      console.error('Failed to fetch airports:', err);
-      return [];
-    }
-  }
-
-  async function fetchGames() {
-    if (!playerKey) return [];
-    try {
-      const res = await fetch('/api/v1/games', {
-        headers: { 'Authorization': `Bearer ${playerKey}` }
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
-    } catch (err) {
-      console.error('Failed to fetch games:', err);
-      return [];
-    }
-  }
-
-  async function fetchGameState(gid) {
-    if (!playerKey) return null;
-    try {
-      const res = await fetch(`/api/v1/games/${gid}`, {
-        headers: { 'Authorization': `Bearer ${playerKey}` }
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
-    } catch (err) {
-      console.error('Failed to fetch game state:', err);
-      return null;
-    }
-  }
-
-  async function initMap() {
-    const placeholder = document.getElementById('placeholder-fallback');
-    const mapDiv = document.getElementById('map');
-    const gameUI = document.getElementById('game-ui');
-
-    try {
-      map = L.map('map', {
-        center: [60, 20],
-        zoom: 4,
-        zoomControl: true,
-        preferCanvas: true
-      });
-
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-        maxZoom: 19
-      }).addTo(map);
-
-      markersCluster = L.markerClusterGroup({
-        spiderfyOnMaxZoom: true,
-        showCoverageOnHover: false,
-        zoomToBoundsOnClick: true,
-        maxClusterRadius: 60,
-        chunkedLoading: true,
-        iconCreateFunction: function(cluster) {
-          return createClusterIcon(cluster.getChildCount());
-        }
-      });
-
-      map.addLayer(markersCluster);
-
-      planeMarker = L.marker([0, 0], { icon: createPlaneIcon(), opacity: 0 });
-      planeMarker.addTo(map);
-
-      await loadGameData();
-
-      placeholder.style.display = 'none';
-      mapDiv.style.display = 'block';
-      gameUI.style.display = 'grid';
-
-      map.invalidateSize();
-
-      if (allAirports.length > 0) {
-        const bounds = L.latLngBounds(allAirports.map(a => [a.latitude_deg, a.longitude_deg]));
-        map.fitBounds(bounds.pad(0.05), { maxZoom: 5 });
-      }
-
-    } catch (err) {
-      console.error('Failed to initialize map:', err);
-      placeholder.style.display = 'flex';
-      mapDiv.style.display = 'none';
-      gameUI.style.display = 'none';
-    }
-  }
-
-  async function loadGameData() {
-    const urlParams = new URLSearchParams(window.location.search);
-    const paramGameId = urlParams.get('game_id');
-
-    if (paramGameId) {
-      gameId = paramGameId;
-    } else {
-      const games = await fetchGames();
-      if (games.length > 0) {
-        gameId = games[0].id;
-      }
-    }
-
-    if (gameId) {
-      gameState = await fetchGameState(gameId);
-      if (gameState) {
-        currentAirportIdent = gameState.location_ident;
-        airportAccess = {};
-        (gameState.airport_access || []).forEach(a => {
-          airportAccess[a.airport_ident] = a;
-        });
-      }
-    }
-
-    await fetchAirports();
-
-    if (currentAirportIdent) {
-      const current = allAirports.find(a => a.ident === currentAirportIdent);
-      if (current) {
-        map.setView([current.latitude_deg, current.longitude_deg], 5);
-        planeMarker.setLatLng([current.latitude_deg, current.longitude_deg]);
-        planeMarker.setOpacity(1);
-      }
-    }
-
-    renderAirportMarkers();
-    updateAllUI();
-  }
-
-  function init() {
-    document.addEventListener('DOMContentLoaded', async () => {
-      const urlParams = new URLSearchParams(window.location.search);
-      playerKey = urlParams.get('player_key') || localStorage.getItem('player_key');
-
-      await initMap();
-    });
-  }
-
-  return { init, haversineDistance };
+  return {
+    show,
+    setFlight,
+    previewRoute,
+    clearRoute,
+    resetView,
+    fitWorld: resetView,
+    focusAirport,
+    closePopup,
+    renderArcs,
+    hideArcs,
+    animateFlight,
+    getAirport,
+    getAirports,
+    getView,
+    airportName,
+    airportCode,
+    airportMeta,
+    isAirportLocked,
+    haversineDistance
+  };
 })();
 
-MapApp.init();
+window.MapApp = MapApp;

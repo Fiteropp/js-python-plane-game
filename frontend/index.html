@@ -4,105 +4,236 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Plane Survival</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%233588e4'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="./vendor/leaflet-markercluster/MarkerCluster.css">
+  <link rel="stylesheet" href="./vendor/leaflet-markercluster/MarkerCluster.Default.css">
+  <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <header id="bar">
     <button id="back" aria-label="Back to main menu" hidden>‹</button>
     <strong id="caption">Plane Survival</strong>
-    <div class="hud-right">
-      <div class="time-pill">
-        <svg class="day-night-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <circle cx="12" cy="12" r="10"/>
-          <path d="M12 2a10 10 0 0 1 0 20M12 2a10 10 0 0 0 0 20M2 12a10 10 0 0 1 20 0M2 12a10 10 0 0 0 20 0"/>
-        </svg>
-        <span id="game-time-display">00:00</span>
-      </div>
-      <div class="speed-chip">
-        <span class="speed-label">SPEED</span>
-        <span id="game-speed-display">1x</span>
-      </div>
-      <button class="btn btn-secondary" id="fast-forward-btn" title="Fast forward">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polygon points="13 19 22 12 13 5 13 19"/>
-          <polygon points="2 19 11 12 2 5 2 19"/>
-        </svg>
-      </button>
-      <span id="game-name-display" class="game-name"></span>
-    </div>
   </header>
 
   <main>
     <section id="home">
-      <div class="menu"><h1><span class="icon">✈</span> Plane Survival</h1>
+      <div class="menu">
+        <h1><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5L21 16z"/></svg></span> Plane Survival</h1>
         <button id="play" class="blue">Play</button>
-        <div class="rows"><button disabled>♜　Leaderboards <span>›</span></button><button disabled>☷　Settings <span>›</span></button></div>
+        <div class="rows">
+          <button disabled>
+            <svg class="row-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="9" width="2.5" height="5" rx=".6"/><rect x="6.75" y="5" width="2.5" height="9" rx=".6"/><rect x="11.5" y="2" width="2.5" height="12" rx=".6"/></svg>
+            Leaderboards <span>›</span>
+          </button>
+          <button disabled>
+            <svg class="row-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 4h5M11 4h3M2 12h3M9 12h5"/><circle cx="9" cy="4" r="2"/><circle cx="7" cy="12" r="2"/></svg>
+            Settings <span>›</span>
+          </button>
+        </div>
       </div>
     </section>
     <section id="start" hidden>
       <h2>Saved Flight</h2>
-      <div class="card horizontal"><div><strong id="save-title">No saved flight</strong><small id="save-detail">Start a new flight below.</small></div><button id="continue" class="blue" disabled>Continue</button></div>
-      <h2>Aircraft</h2><div class="card horizontal"><div><strong id="model">Starter aircraft</strong><small id="air-detail">Assigned at departure</small></div><b aria-hidden="true">✈</b></div>
+      <div class="card horizontal">
+        <svg class="row-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7.25"/><path d="M10 5.75V10l3 1.75"/></svg>
+        <div class="row-copy"><strong id="save-title">No saved flight</strong><small id="save-detail">Start a new flight below.</small></div>
+        <button id="continue" class="blue" disabled>Continue</button>
+      </div>
+      <h2>Aircraft</h2>
+      <div class="card horizontal">
+        <svg class="row-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5L21 16z"/></svg>
+        <div class="row-copy"><strong id="model">Starter aircraft</strong><small id="air-detail">Assigned at departure</small></div>
+      </div>
       <h2>New Flight</h2><div class="card choices">
         <label><input type="radio" name="difficulty" disabled> <span>Casual<small>Generous fuel and cheaper repairs</small></span></label>
         <label><input type="radio" name="difficulty" checked> <span>Standard<small>Balanced economy and weather</small></span></label>
         <label><input type="radio" name="difficulty" disabled> <span>Realistic<small>Harsh weather and tight margins</small></span></label>
       </div>
-      <div class="actions"><button id="new" class="blue">Start New Flight</button></div>
+      <p id="difficulty-hint">Difficulty affects fuel and payouts</p>
+      <div class="actions"><button id="start-over" class="text-button">Start Over...</button><button id="new" class="blue">Start New Flight</button></div>
       <p id="message" role="status"></p>
     </section>
+
     <section id="game" hidden aria-label="Game screen">
-      <div class="map">
-        <div class="airport card">
-          <span class="icon">✈</span>
-          <div><small>CURRENT AIRPORT</small><strong id="airport"></strong><small id="ident"></small></div>
-          <div class="badges"><span id="fuel-tag"></span><span id="condition-tag"></span></div>
+      <div class="game-map">
+        <div id="map" class="map-container" aria-label="World map"></div>
+        <div id="map-fallback" class="map-fallback" hidden>
+          <span class="map-fallback-icon" aria-hidden="true">✈</span>
+          <p>Map unavailable</p>
+          <small>Check your connection and reload the flight.</small>
         </div>
-        <button id="pause" aria-label="Game menu" title="Game menu (Esc)">☰</button>
-        <div id="placeholder-fallback" class="map-placeholder" style="background-image: url('https://tile.openstreetmap.org/3/4/2.png'); background-size: cover; background-position: center;">
-          <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: var(--text-secondary); text-align: center; background: rgba(246, 245, 244, 0.9); padding: 2rem;">
-            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="var(--accent-blue)" stroke-width="1.5" style="margin-bottom: 1rem; opacity: 0.5;">
-              <circle cx="12" cy="12" r="10"/>
-              <path d="M12 2a10 10 0 0 1 0 20M12 2a10 10 0 0 0 0 20M2 12a10 10 0 0 1 20 0M2 12a10 10 0 0 0 20 0"/>
-            </svg>
-            <p style="margin: 0; font-size: 1rem;">Loading map...</p>
-            <p style="margin: 0.5rem 0 0; font-size: 0.75rem; opacity: 0.7;">Enable JavaScript for interactive map</p>
+
+        <div class="airport-card">
+          <div class="airport-top">
+            <div class="airport-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5L21 16z"/></svg>
+            </div>
+            <div class="airport-info">
+              <span class="eyebrow">CURRENT AIRPORT</span>
+              <strong id="current-airport-name">—</strong>
+              <span id="current-airport-meta" class="airport-meta">—</span>
+            </div>
+            <div class="airport-pills">
+              <span id="airport-fuel-pill" class="pill pill-neutral">Fuel —</span>
+              <span id="airport-condition-pill" class="pill pill-green">Condition —</span>
+            </div>
+          </div>
+          <div class="airport-divider"></div>
+          <div class="airport-actions">
+            <span class="jobs-status"><span id="jobs-status-dot" class="status-dot"></span><span id="jobs-status-label">No jobs available</span></span>
+            <button id="view-jobs" class="btn btn-primary btn-sm">View jobs</button>
+            <button id="refuel" class="btn btn-sm">Refuel</button>
+            <button id="service" class="btn btn-sm">Service</button>
           </div>
         </div>
-        <div id="map" class="map-container" style="display: none;"></div>
+
+        <div id="inflight" class="inflight-card" hidden>
+          <div class="inflight-top">
+            <div class="inflight-copy">
+              <span class="eyebrow">IN FLIGHT</span>
+              <strong id="inflight-title">—</strong>
+              <span id="inflight-subtitle" class="inflight-subtitle">—</span>
+            </div>
+            <span class="inflight-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5L21 16z"/></svg>
+            </span>
+          </div>
+          <div class="inflight-progress">
+            <div class="inflight-track" aria-hidden="true"><span id="inflight-fill"></span></div>
+            <div class="inflight-meta">
+              <span id="inflight-percent">0% complete</span>
+              <span id="inflight-remaining">— km remaining</span>
+            </div>
+          </div>
+          <div class="inflight-pills">
+            <span id="inflight-burn" class="inflight-pill inflight-pill-orange">— L / 100 km</span>
+            <span id="inflight-left" class="inflight-pill inflight-pill-blue">— left</span>
+            <span id="inflight-eta" class="inflight-pill">ETA —</span>
+          </div>
+        </div>
+
+        <button id="pause" class="menu-button" aria-label="Game menu" title="Game menu (Esc)">
+          <svg width="21" height="20" viewBox="0 0 21 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M3 4h15M3 10h15M3 16h15"/>
+          </svg>
+        </button>
+
+        <div class="time-pill" role="group" aria-label="Game time" title="Game time runs 1000× faster than real time">
+          <svg class="sun-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <circle cx="8" cy="8" r="2.5"/>
+            <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5 13 13M13 3l-1.5 1.5M4.5 11.5 3 13"/>
+          </svg>
+          <span id="game-time-display">Day 1 · 00:00</span>
+          <span class="time-divider" aria-hidden="true"></span>
+          <span id="game-speed-display" class="speed-chip">×1000</span>
+        </div>
+        <div id="map-status" class="map-status" role="status" hidden></div>
       </div>
-      <section class="card route-panel" aria-labelledby="route-title">
-        <h2 id="route-title">Flight destinations</h2>
-        <label for="destination">Destination airport</label>
-        <select id="destination"></select>
-        <p id="route-details" role="status"></p>
-        <ul id="restrictions" aria-label="Unavailable destinations"></ul>
-        <div class="route-actions"><button id="fly" class="blue" disabled>Fly</button><button id="jobs">Deliveries</button><button id="market">Fuel trading</button><button id="refresh-routes" hidden>Retry routes</button></div>
-      </section>
-      <div class="panel">
-        <article class="card"><h2>Event Log</h2><p id="event"></p></article>
-        <article class="card"><h2>Fuel</h2><strong id="fuel"></strong><progress id="tank" aria-label="Fuel level"></progress></article>
-        <article class="card"><h2>Aircraft</h2><strong id="aircraft"></strong><p id="condition"></p></article>
-        <article class="card"><h2>Player</h2><strong id="player"></strong><p id="rep"></p><p id="money"></p></article>
+
+      <div class="hud" aria-label="Flight status">
+        <article class="hud-card event-card">
+          <h2>Event Log</h2>
+          <ul id="event-log" class="event-list" aria-live="polite"></ul>
+        </article>
+        <article class="hud-card fuel-card">
+          <h2>Fuel</h2>
+          <strong id="fuel-value">—</strong>
+          <div class="meter" aria-hidden="true"><span id="fuel-fill"></span></div>
+          <p id="fuel-range">Range —</p>
+          <p id="fuel-burn">Consumption —</p>
+        </article>
+        <article class="hud-card aircraft-card">
+          <div class="card-heading"><h2>Aircraft</h2><button id="view-stats" class="link-button">View stats</button></div>
+          <strong id="plane-condition">—</strong>
+          <div class="meter meter-green" aria-hidden="true"><span id="durability-fill"></span></div>
+          <button id="open-inventory" class="btn btn-block">Open Inventory</button>
+        </article>
+        <article class="hud-card player-card">
+          <h2>Player</h2>
+          <strong id="player-level">Level 1</strong>
+          <p id="player-reputation">0 / 100 reputation</p>
+          <div class="meter" aria-hidden="true"><span id="reputation-fill"></span></div>
+          <div class="balance-row"><span>Balance</span><strong id="player-balance">$0</strong></div>
+        </article>
       </div>
-      <p class="targets">Victory targets · Reach 5,000 credits or 100 reputation.</p>
+
+      <dialog id="flight-dialog" class="overlay flight-overlay" aria-labelledby="flight-title">
+        <div class="overlay-header">
+          <div><span class="eyebrow">FLIGHT PLAN</span><h2 id="flight-title">Choose destination</h2></div>
+          <button class="icon-button" data-close="flight-dialog" aria-label="Close">×</button>
+        </div>
+        <div class="overlay-body">
+          <label for="destination">Destination airport</label>
+          <select id="destination"></select>
+          <p id="route-details" role="status"></p>
+          <ul id="restrictions" aria-label="Unavailable destinations"></ul>
+        </div>
+        <div class="overlay-actions">
+          <button id="refresh-routes" class="btn" hidden>Retry routes</button>
+          <button id="fly" class="btn btn-primary" disabled>Fly</button>
+        </div>
+      </dialog>
+
+      <dialog id="airport-service" class="overlay info-overlay" aria-labelledby="service-title">
+        <div class="overlay-header">
+          <h2 id="service-title">Airport</h2>
+          <button class="icon-button" data-close="airport-service" aria-label="Close">×</button>
+        </div>
+        <div class="overlay-body"><p id="service-info"></p></div>
+      </dialog>
+
+      <dialog id="menu" class="overlay menu-overlay" aria-label="Game menu">
+        <button id="resume" class="btn btn-primary">Resume</button>
+        <button id="open-flights" class="btn">Flight destinations</button>
+        <button id="main-menu" class="btn">Main menu</button>
+      </dialog>
     </section>
   </main>
-  <dialog id="airport-service" aria-labelledby="service-title"><h2 id="service-title"></h2><p id="service-info"></p><form method="dialog"><button>Back</button></form></dialog>
-  <dialog id="menu" aria-label="Game menu"><button id="resume" class="blue">Resume</button><button id="main-menu">Main menu</button></dialog>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script src="./vendor/leaflet/leaflet.js"></script>
+  <script src="./vendor/leaflet-markercluster/leaflet.markercluster.js"></script>
+  <script src="./game-data.js"></script>
   <script src="./app.js"></script>
   <script src="./map.js"></script>
-  <script src="./game-data.js"></script>
   <script src="./routes.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(console.error);
+      let hadController = Boolean(navigator.serviceWorker.controller);
+      let refreshing = false;
+      let reloadPending = false;
+      function reloadForUpdate() {
+        const game = document.getElementById('game');
+        if (game && !game.hidden && game.classList.contains('in-flight')) {
+          reloadPending = true;
+          return;
+        }
+        if (refreshing) return;
+        refreshing = true;
+        window.location.reload();
+      }
+      window.addEventListener('plane-flight-finished', () => {
+        if (reloadPending) reloadForUpdate();
+      });
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController) {
+          hadController = true;
+          return;
+        }
+        reloadForUpdate();
+      });
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(registration => {
+        if (!registration || typeof registration.update !== 'function') return;
+        const checkForUpdate = () => registration.update().catch(() => {});
+        checkForUpdate();
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') checkForUpdate();
+        });
+      }).catch(console.error);
     }
   </script>
-</body></html>
+</body>
+</html>

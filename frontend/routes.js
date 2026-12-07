@@ -23,7 +23,8 @@ async function localRoutes(flight) {
     if (km < 50) blocked.push("OUT_OF_RANGE");
     if (!active) blocked.push("AIRPORT_UNAVAILABLE");
     return { destination_ident: id, name, distance_km: km, fuel_required: Math.ceil((5 + km * burn) * 100) / 100,
-      condition_loss: Math.round((1 + km / 200) * 100) / 100, blocked_by: blocked };
+      condition_loss: Math.ceil((1 + km / 200) * 100 - 1e-10) / 100,
+      flight_minutes: Math.ceil(30 + km / (flight.aircraft_condition < 50 ? 240 : 300) * 60), blocked_by: blocked };
   }).filter(route => route.distance_km <= 800);
 }
 
@@ -129,6 +130,7 @@ async function fly() {
       const condition = Math.max(0, Math.round((flight.aircraft_condition - route.condition_loss) * 100) / 100);
       next = { ...flight, location: { ident: route.destination_ident, name: route.name },
         fuel: Math.round((flight.fuel - route.fuel_required) * 100) / 100, aircraft_condition: condition,
+        game_time: (flight.game_time || 0) + route.flight_minutes,
         status: condition === 0 ? "lost" : flight.status };
     } else {
       commandId ||= crypto.randomUUID();
@@ -136,10 +138,16 @@ async function fly() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ command_id: commandId, expected_version: routeVersion, type: "fly", params: { destination_ident: route.destination_ident } })
       });
-      if (!response.ok) throw new Error("Departure could not be confirmed (HTTP " + response.status + ").");
-      const { state } = await response.json();
-      next = { ...flight, location: { ident: state.location_ident }, fuel: state.plane.fuel,
-        aircraft_condition: state.plane.condition_pct, money: state.money, reputation: state.reputation, status: state.status };
+      const data = await response.json();
+      if (data.code === "STALE_STATE") {
+        saved = await resumeFlight();
+        updatePanel(saved.flight);
+        await loadRoutes();
+        display("event", "Game updated. Choose a destination again.");
+        return;
+      }
+      if (!response.ok) throw new Error(data.error || "Departure could not be confirmed (HTTP " + response.status + ").");
+      next = data.state;
     }
     saved = saveFlight(saved.source, next);
     updatePanel(next);

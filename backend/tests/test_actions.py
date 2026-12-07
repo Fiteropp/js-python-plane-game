@@ -16,7 +16,7 @@ from services.actions import ActionError, save_action
 
 
 @unittest.skipUnless(os.environ.get("TEST_DB_PORT"), "Set TEST_DB_PORT to a test MariaDB server.")
-class ActionTests(unittest.TestCase):
+class GameTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.settings = {
@@ -71,12 +71,15 @@ class ActionTests(unittest.TestCase):
     def setUp(self):
         self.client = self.app.test_client()
         self.game_id = str(uuid.uuid4())
-        response = self.client.post("/api/games", json={"username": "Test pilot"}, headers={"Idempotency-Key": self.game_id})
+        response = self.client.post("/api/v1/games", json={"username": "Test pilot"}, headers={"Idempotency-Key": self.game_id})
         self.assertEqual(response.status_code, 201)
         self.initial = response.json
 
     def state(self):
-        return self.client.get("/api/games/" + self.game_id).json
+        return self.client.get("/api/v1/games/" + self.game_id).json
+
+
+class ActionTests(GameTestCase):
 
     def run_action(self, command_id, action, params=None, version=1, kind="fly"):
         connection = pymysql.connect(**self.settings)
@@ -92,10 +95,10 @@ class ActionTests(unittest.TestCase):
 
     def test_creation_retry_returns_original_response(self):
         self.run_action("flight_one", self.flight)
-        response = self.client.post("/api/games", json={"username": "Test pilot"}, headers={"Idempotency-Key": self.game_id})
+        response = self.client.post("/api/v1/games", json={"username": "Test pilot"}, headers={"Idempotency-Key": self.game_id})
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json, self.initial)
-        response = self.client.post("/api/games", json={"username": "Different name"}, headers={"Idempotency-Key": self.game_id})
+        response = self.client.post("/api/v1/games", json={"username": "Different name"}, headers={"Idempotency-Key": self.game_id})
         self.assertEqual(response.status_code, 409)
 
     def test_flight_saved_and_replayed_after_other_action(self):
@@ -215,7 +218,7 @@ class ActionTests(unittest.TestCase):
         game_id = str(uuid.uuid4())
         with patch("routes.games.record_action", side_effect=pymysql.OperationalError("Write failed")):
             with self.assertLogs(self.app.logger, level="ERROR"):
-                response = self.client.post("/api/games", json={}, headers={"Idempotency-Key": game_id})
+                response = self.client.post("/api/v1/games", json={}, headers={"Idempotency-Key": game_id})
         self.assertEqual(response.status_code, 503)
         connection = pymysql.connect(**self.settings)
         try:
@@ -279,9 +282,9 @@ class ActionTests(unittest.TestCase):
         def send(index):
             with self.app.test_client() as client:
                 ready.wait(timeout=10)
-                response = client.post("/api/games", json={}, headers={"Idempotency-Key": game_id})
+                response = client.post("/api/v1/games", json={}, headers={"Idempotency-Key": game_id})
                 if response.status_code == 503:
-                    response = client.post("/api/games", json={}, headers={"Idempotency-Key": game_id})
+                    response = client.post("/api/v1/games", json={}, headers={"Idempotency-Key": game_id})
                 self.assertEqual(response.status_code, 201)
                 return response.json
         with ThreadPoolExecutor(max_workers=4) as pool:

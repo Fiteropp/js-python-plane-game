@@ -23,7 +23,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     page.on("pageerror", error => errors.push(error.message));
     const click = id => page.locator("#" + id).click();
     const flight = { id: "flight-18", name: "Test pilot", location: { ident: "EFHK", name: "Helsinki Vantaa" },
-      aircraft: { name: "Cessna 208" }, fuel: 64, fuel_capacity: 200, reputation: 45, money: 1489, aircraft_condition: 96 };
+      aircraft: { name: "Cessna 208" }, fuel: 64, fuel_capacity: 200, reputation: 45, money: 1489,
+      aircraft_condition: 96, status: "active", game_time: 0, state_version: 2 };
     await page.route("**/api/airports", route => route.fulfill({ json: { airports: [
       { ident: "EFHK", name: "Helsinki Vantaa", latitude_deg: 60.3172, longitude_deg: 24.9633, is_active: 1 },
       { ident: "EETN", name: "Tallinn", latitude_deg: 59.4133, longitude_deg: 24.8328, is_active: 1 },
@@ -48,6 +49,9 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await click("fly");
     assert.equal(await page.locator("#ident").innerText(), "EETN");
     assert.equal(await page.locator("#fuel").innerText(), "84.92 / 200 L");
+    const localFlight = await page.evaluate(() => JSON.parse(localStorage.getItem("plane-survival.recent-flight")).flight);
+    assert.equal(localFlight.game_time, 51);
+    assert.equal(localFlight.aircraft_condition, 98.49);
     await click("pause");
     await click("resume");
     assert(!await page.locator("#menu").isVisible());
@@ -60,7 +64,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await click("pause");
     await click("main-menu");
     await click("play");
-    await page.route("**/api/games", route => {
+    await page.route("**/api/v1/games", route => {
       assert.equal(route.request().method(), "POST");
       return route.fulfill({ status: 201, json: flight });
     });
@@ -77,12 +81,48 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await click("pause");
     await click("main-menu");
     await click("play");
-    await page.route("**/api/games/flight-18", route => route.fulfill({ status: 503 }));
+    await page.route("**/api/v1/games/flight-18", route => route.fulfill({ status: 503 }));
     await click("continue"); await page.getByText("Game server returned HTTP 503.").waitFor();
-    await page.unroute("**/api/games/flight-18");
-    await page.route("**/api/games/flight-18", route => route.fulfill({ json: { ...flight, fuel: 50 } }));
+    await page.unroute("**/api/v1/games/flight-18");
+    await page.route("**/api/v1/games/flight-18", route => route.fulfill({ json: { ...flight, fuel: 50 } }));
     await click("continue"); await page.locator("#game").waitFor();
     assert.equal(await page.locator("#fuel").innerText(), "50 / 200 L");
+    let firstCommand;
+    let attempts = 0;
+    const landed = { ...flight, fuel: 35, aircraft_condition: 94.49, status: "active",
+      location: { ident: "EETN", name: "Tallinn" }, game_time: 58, state_version: 3 };
+    await page.route("**/api/v1/games/flight-18/commands", route => {
+      const command = route.request().postDataJSON();
+      assert.equal(command.type, "fly");
+      assert.equal(command.expected_version, 2);
+      assert.deepEqual(command.params, { destination_ident: "EETN" });
+      attempts++;
+      if (attempts === 1) {
+        firstCommand = command;
+        return route.abort();
+      }
+      assert.deepEqual(command, firstCommand);
+      return route.fulfill({ json: { state: landed, result: {} } });
+    });
+    await page.selectOption("#destination", "EETN");
+    await click("fly");
+    await page.getByText(/Failed to fetch/).waitFor();
+    assert.equal(await page.locator("#fuel").innerText(), "50 / 200 L");
+    await click("fly");
+    await page.getByText("Arrived at EETN", { exact: true }).waitFor();
+    assert.equal(await page.locator("#fuel").innerText(), "35 / 200 L");
+    assert.equal(await page.locator("#airport").innerText(), "Tallinn");
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("plane-survival.recent-flight")).flight), landed);
+    assert.equal(attempts, 2);
+    await page.unroute("**/api/v1/games/flight-18/commands");
+    await page.route("**/api/v1/games/flight-18/commands", route => route.fulfill({
+      status: 409, json: { code: "STALE_STATE", error: "The game has changed." }
+    }));
+    await page.selectOption("#destination", "EETN");
+    await click("fly");
+    await page.getByText("Game updated. Choose a destination again.").waitFor();
+    assert.equal(await page.locator("#fuel").innerText(), "50 / 200 L");
+    assert(await page.locator("#fly").isDisabled());
     await page.setViewportSize({ width: 320, height: 720 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);

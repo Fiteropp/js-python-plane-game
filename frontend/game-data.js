@@ -45,7 +45,7 @@ function saveFlight(source, flight) {
 async function startFlight() {
   if (location.protocol !== "file:") {
     try {
-      return saveFlight("server", await requestFlight("/api/games", "POST"));
+      return saveFlight("server", await requestFlight("/api/v1/games", "POST"));
     } catch (error) {
       if (![404, 405, 501].includes(error.status)) throw error;
     }
@@ -65,5 +65,5 @@ async function resumeFlight() {
   const saved = lastFlight();
   if (!saved) throw new Error("No saved flight on this device.");
   if (saved.source === "local") return saved;
-  return saveFlight("server", await requestFlight("/api/games/" + encodeURIComponent(saved.flight.id), "GET"));
+  return saveFlight("server", await requestFlight("/api/v1/games/" + encodeURIComponent(saved.flight.id), "GET"));
 }

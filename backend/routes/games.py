@@ -1,4 +1,5 @@
 import hashlib
+import re
 import secrets
 import uuid
 from decimal import Decimal
@@ -6,7 +7,8 @@ from decimal import Decimal
 import pymysql
 from extensions import get_db
 from flask import Blueprint, current_app, jsonify, request
-from services.actions import ActionError, action_request, previous_action, record_action, rollback_action
+from services.actions import ActionError, action_request, previous_action, record_action, rollback_action, save_action
+from services.flights import fly
 
 games_bp = Blueprint("games", __name__)
 
@@ -291,3 +293,32 @@ def get_game(game_id):
     except pymysql.MySQLError:
         current_app.logger.exception("Failed to retrieve game session %s", canonical_id)
         return jsonify({"error": "database error while retrieving game session"}), 503
+
+
+@games_bp.post("/games/<game_id>/commands")
+def game_command(game_id):
+    try:
+        game_id = str(uuid.UUID(game_id))
+    except ValueError:
+        return {"error": "Invalid game id."}, 400
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) != {"command_id", "type", "params", "expected_version"}:
+        return {"error": "Command requires command_id, type, params and expected_version."}, 400
+    if data["type"] != "fly":
+        return {"error": "Unsupported command type."}, 400
+    params = data["params"]
+    if (not isinstance(params, dict) or set(params) != {"destination_ident"}
+            or not isinstance(params["destination_ident"], str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,8}", params["destination_ident"])):
+        return {"error": "A valid destination_ident is required."}, 400
+    try:
+        response = save_action(
+            get_db(), game_id, data["command_id"], data["type"], params,
+            data["expected_version"], fly, _session_state,
+        )
+        return jsonify(response)
+    except ActionError as error:
+        return {"error": str(error), "code": error.code}, error.status
+    except pymysql.MySQLError:
+        current_app.logger.exception("Failed to save flight")
+        return {"error": "Flight could not be saved. Please retry.", "code": "STORAGE_UNAVAILABLE"}, 503

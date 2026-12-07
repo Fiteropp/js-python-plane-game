@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Map Test - Plane Survival</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="./styles.css" />
+  <style>
+    #map {
+      width: 1280px;
+      height: 636px;
+      border: 1px solid #ccc;
+    }
+    .leaflet-popup-content-wrapper {
+      border-radius: 4px;
+    }
+    .plane-marker {
+      background: transparent;
+      border: none;
+      font-size: 24px;
+      text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 3px #000;
+    }
+    .airport-marker {
+      background: #3388ff;
+      border: 2px solid white;
+      border-radius: 50%;
+      width: 12px;
+      height: 12px;
+    }
+    .airport-marker.locked {
+      background: #888;
+      opacity: 0.5;
+    }
+    .marker-cluster {
+      background: rgba(51, 136, 255, 0.8);
+      border: 2px solid white;
+    }
+    .marker-cluster div {
+      background: rgba(51, 136, 255, 0.9);
+    }
+    .marker-cluster-medium {
+      background: rgba(255, 165, 0, 0.8);
+    }
+    .marker-cluster-medium div {
+      background: rgba(255, 165, 0, 0.9);
+    }
+    .marker-cluster-large {
+      background: rgba(255, 0, 0, 0.8);
+    }
+    .marker-cluster-large div {
+      background: rgba(255, 0, 0, 0.9);
+    }
+    #placeholder-fallback {
+      width: 1280px;
+      height: 636px;
+      background: #f0f0f0;
+      border: 1px solid #ccc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #666;
+      font-family: system-ui, sans-serif;
+    }
+  </style>
+</head>
+<body>
+  <h1>Map Test - Plane Survival</h1>
+  <p>Backend status: <span id="status">checking...</span></p>
+
+  <div id="placeholder-fallback">
+    Map placeholder (no-JS fallback)
+  </div>
+
+  <div id="map" style="display: none;"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script>
+    const testAirports = [
+      { ident: "EFHK", name: "Helsinki Vantaa", lat: 60.3172, lon: 24.9633 },
+      { ident: "EETN", name: "Tallinn", lat: 59.4133, lon: 24.8328 },
+      { ident: "EVRA", name: "Riga", lat: 56.9236, lon: 23.9711 },
+      { ident: "EYVI", name: "Vilnius", lat: 54.6342, lon: 25.2858 },
+      { ident: "EPWA", name: "Warsaw Chopin", lat: 52.1657, lon: 20.9671 },
+      { ident: "LKPR", name: "Prague", lat: 50.1008, lon: 14.2600 },
+      { ident: "EDDP", name: "Leipzig/Halle", lat: 51.4324, lon: 12.2416 },
+      { ident: "EDDH", name: "Hamburg", lat: 53.6304, lon: 9.9882 },
+      { ident: "EHAM", name: "Amsterdam Schiphol", lat: 52.3086, lon: 4.7639 }
+    ];
+
+    const currentAirportIdent = "EFHK";
+
+    let map;
+    let markersCluster;
+    let planeMarker;
+    let routePolyline;
+    let airportMarkers = {};
+
+    function initMap() {
+      const placeholder = document.getElementById('placeholder-fallback');
+      const mapDiv = document.getElementById('map');
+
+      try {
+        map = L.map('map', {
+          center: [60.3172, 24.9633],
+          zoom: 5,
+          zoomControl: true
+        });
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+          maxZoom: 19
+        }).addTo(map);
+
+        markersCluster = L.markerClusterGroup({
+          spiderfyOnMaxZoom: true,
+          showCoverageOnHover: false,
+          zoomToBoundsOnClick: true,
+          maxClusterRadius: 80,
+          iconCreateFunction: function(cluster) {
+            const count = cluster.getChildCount();
+            let size = 'small';
+            if (count >= 100) size = 'large';
+            else if (count >= 10) size = 'medium';
+            return L.divIcon({
+              html: `<div><span>${count}</span></div>`,
+              className: `marker-cluster marker-cluster-${size}`,
+              iconSize: size === 'small' ? [30, 30] : size === 'medium' ? [40, 40] : [50, 50]
+            });
+          }
+        });
+
+        const planeIcon = L.divIcon({
+          className: 'plane-marker',
+          html: '✈️',
+          iconSize: [24, 24],
+          iconAnchor: [12, 12]
+        });
+
+        const airportIcon = L.divIcon({
+          className: 'airport-marker',
+          html: '',
+          iconSize: [12, 12],
+          iconAnchor: [6, 6]
+        });
+
+        const lockedAirportIcon = L.divIcon({
+          className: 'airport-marker locked',
+          html: '',
+          iconSize: [12, 12],
+          iconAnchor: [6, 6]
+        });
+
+        testAirports.forEach(airport => {
+          const isCurrent = airport.ident === currentAirportIdent;
+          const marker = L.marker([airport.lat, airport.lon], {
+            icon: isCurrent ? planeIcon : airportIcon,
+            title: `${airport.ident} - ${airport.name}`
+          });
+
+          marker.bindPopup(`<strong>${airport.ident}</strong><br>${airport.name}`);
+
+          if (!isCurrent) {
+            marker.on('click', () => onAirportClick(airport));
+            airportMarkers[airport.ident] = marker;
+            markersCluster.addLayer(marker);
+          } else {
+            planeMarker = marker;
+            planeMarker.addTo(map);
+          }
+        });
+
+        map.addLayer(markersCluster);
+
+        placeholder.style.display = 'none';
+        mapDiv.style.display = 'block';
+
+        map.invalidateSize();
+
+        setTimeout(() => {
+          map.fitBounds(markersCluster.getBounds().pad(0.1), { maxZoom: 6 });
+        }, 100);
+
+      } catch (err) {
+        console.error('Failed to initialize map:', err);
+        placeholder.style.display = 'flex';
+        mapDiv.style.display = 'none';
+      }
+    }
+
+    function onAirportClick(airport) {
+      if (routePolyline) {
+        map.removeLayer(routePolyline);
+      }
+
+      const current = testAirports.find(a => a.ident === currentAirportIdent);
+      if (!current) return;
+
+      routePolyline = L.polyline([
+        [current.lat, current.lon],
+        [airport.lat, airport.lon]
+      ], {
+        color: '#3388ff',
+        weight: 3,
+        opacity: 0.8,
+        dashArray: '10, 10'
+      }).addTo(map);
+
+      map.fitBounds(routePolyline.getBounds().pad(0.1), { maxZoom: 6 });
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch("/api/health");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        document.getElementById("status").textContent = `OK (${data.status})`;
+      } catch (err) {
+        document.getElementById("status").textContent = `Offline (${err.message})`;
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      checkHealth();
+      initMap();
+    });
+  </script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(console.error);
+    }
+  </script>
+</body>
+</html>

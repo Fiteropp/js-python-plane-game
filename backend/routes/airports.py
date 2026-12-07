@@ -4,6 +4,8 @@ import pymysql
 from flask import Blueprint
 
 from extensions import get_db
+from routes.games import _authorize_game
+from services.actions import ActionError
 from services.flights import airport_locked, flight_estimate
 
 airports_bp = Blueprint("airports", __name__)
@@ -43,6 +45,7 @@ def routes(game_id):
 
     try:
         with get_db().cursor() as cursor:
+            _authorize_game(cursor, game_id)
             cursor.execute("""
                 SELECT g.location, g.game_time, g.state_version, g.status,
                        p.fuel, p.fuel_capacity, p.fuel_burn_per_km,
@@ -95,5 +98,7 @@ def routes(game_id):
                 "lock_reason": lock["lock_reason"] if locked else None,
             })
         return {"state_version": game["state_version"], "routes": destinations}
+    except ActionError as error:
+        return {"error": str(error), "code": error.code}, error.status
     except pymysql.MySQLError:
         return {"error": "Route database is unavailable."}, 503

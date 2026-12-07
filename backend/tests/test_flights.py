@@ -100,9 +100,9 @@ class FlightTests(GameTestCase):
         self.assertEqual(response.status_code, 200, response.json)
         state = response.json["state"]
         self.assertEqual(state, self.state())
-        self.assertEqual(state["location"]["ident"], "EETN")
-        self.assertEqual(state["fuel"], 159.88)
-        self.assertEqual(state["aircraft_condition"], 98.49)
+        self.assertEqual(state["location_ident"], "EETN")
+        self.assertEqual(state["plane"]["fuel"], 159.88)
+        self.assertEqual(state["plane"]["condition_pct"], 98.49)
         self.assertEqual(state["game_time"], 58)
         self.assertEqual(state["state_version"], 2)
         self.assertEqual(state["money"], self.initial["money"])
@@ -126,8 +126,8 @@ class FlightTests(GameTestCase):
         self.sql("UPDATE plane SET condition_pct = 50, fuel = 20.12 WHERE game_id = %s", (self.game_id,))
         response = self.client.post(self.url, json=self.command)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json["state"]["fuel"], 0)
-        self.assertEqual(response.json["state"]["aircraft_condition"], 48.49)
+        self.assertEqual(response.json["state"]["plane"]["fuel"], 0)
+        self.assertEqual(response.json["state"]["plane"]["condition_pct"], 48.49)
         self.assertEqual(response.json["state"]["game_time"], 58)
 
     def test_damaged_plane_uses_departure_condition(self):
@@ -137,7 +137,7 @@ class FlightTests(GameTestCase):
         self.assertEqual(preview["flight_minutes"], 65)
         response = self.client.post(self.url, json=self.command)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json["state"]["fuel"], 156.1)
+        self.assertEqual(response.json["state"]["plane"]["fuel"], 156.1)
         self.assertEqual(response.json["state"]["game_time"], 65)
 
     def test_invalid_destinations_do_not_change_state(self):
@@ -189,9 +189,9 @@ class FlightTests(GameTestCase):
     def test_permanent_and_visit_locks(self):
         self.sql("INSERT INTO airport_access (game_id, airport_ident, is_locked) VALUES (%s, 'EETN', 1)", (self.game_id,))
         self.rejected("AIRPORT_LOCKED")
-        self.sql("UPDATE airport_access SET unlock_at_visit_seq = 1 WHERE game_id = %s", (self.game_id,))
+        self.sql("UPDATE airport_access SET unlock_at_visit_seq = 2 WHERE game_id = %s", (self.game_id,))
         self.rejected("AIRPORT_LOCKED")
-        self.sql("INSERT INTO airport_visit (game_id, airport_ident, sequence_no, arrived_at_game_time) VALUES (%s, 'EFHK', 1, 0)", (self.game_id,))
+        self.sql("INSERT INTO airport_visit (game_id, airport_ident, sequence_no, arrived_at_game_time) VALUES (%s, 'EFHK', 2, 0)", (self.game_id,))
         self.assertEqual(self.client.post(self.url, json=self.command).status_code, 200)
 
     def test_fatal_wear_ends_game_without_delivery_payment(self):
@@ -205,7 +205,7 @@ class FlightTests(GameTestCase):
         response = self.client.post(self.url, json=self.command)
         self.assertEqual(response.status_code, 200)
         state = response.json["state"]
-        self.assertEqual(state["aircraft_condition"], 0)
+        self.assertEqual(state["plane"]["condition_pct"], 0)
         self.assertEqual(state["status"], "lost")
         self.assertEqual(state["money"], self.initial["money"])
         self.assertEqual(state["reputation"], self.initial["reputation"])
@@ -217,15 +217,16 @@ class FlightTests(GameTestCase):
 
     def test_invalid_command_bodies(self):
         before = self.snapshot()
-        for body in (None, [], {}, {**self.command, "type": "repair"},
+        for body in (None, [], {},
                      {**self.command, "expected_version": True}, {**self.command, "command_id": ""},
                      {**self.command, "params": {"destination_ident": "EETN", "fuel": 0}},
                      {**self.command, "params": {"destination_ident": 12}}):
             with self.subTest(body=body):
                 self.assertEqual(self.client.post(self.url, json=body).status_code, 400)
                 self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.client.post(self.url, json={**self.command, "type": "unsupported"}).status_code, 422)
         self.assertEqual(self.client.post(self.url, data="{broken", content_type="application/json").status_code, 400)
-        self.assertEqual(self.client.post("/api/v1/games/bad/commands", json=self.command).status_code, 400)
+        self.assertEqual(self.client.post("/api/v1/games/bad/commands", json=self.command).status_code, 404)
         self.assertEqual(self.client.post("/api/v1/games/" + str(uuid.uuid4()) + "/commands", json=self.command).status_code, 404)
 
     def test_stale_and_reused_commands(self):
@@ -240,13 +241,13 @@ class FlightTests(GameTestCase):
         def send(index):
             with self.app.test_client() as client:
                 ready.wait(timeout=10)
-                response = client.post(self.url, json=self.command)
+                response = client.post(self.url, json=self.command, headers=self.auth_headers)
                 return response.status_code, response.json
         with ThreadPoolExecutor(max_workers=4) as pool:
             responses = list(pool.map(send, range(4)))
         self.assertTrue(all(result == responses[0] for result in responses))
         self.assertEqual(responses[0][0], 200)
-        self.assertEqual(self.state()["fuel"], 159.88)
+        self.assertEqual(self.state()["plane"]["fuel"], 159.88)
         self.assertEqual(len(self.sql("SELECT id FROM airport_visit WHERE game_id = %s", (self.game_id,))), 2)
 
     def test_storage_failure_rolls_back_visits_and_resources(self):

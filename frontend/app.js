@@ -41,9 +41,9 @@ let pendingNewFlight = false;
 let usernameCheckTimer = null;
 let tradeType = "buy";
 
-// --------------------------------------------------
+ 
 // GAME HELPERS
-// --------------------------------------------------
+
 
 function formatGameTime(minutes) {
   const total = Math.max(0, Math.floor(Number(minutes) || 0));
@@ -85,9 +85,9 @@ function placeName(flight) {
   return flight.location?.ident || "—";
 }
 
-// --------------------------------------------------
+ 
 // SCREEN MANAGEMENT
-// --------------------------------------------------
+ 
 
 function showScreen(name) {
   for (const id of ["home", "start", "claim", "game"]) {
@@ -209,9 +209,9 @@ function showClaim() {
   byId("username").focus();
 }
 
-// --------------------------------------------------
+ 
 // EVENT LOG
-// --------------------------------------------------
+ 
 
 function renderEvents() {
   const list = byId("event-log");
@@ -254,9 +254,9 @@ function addEvent(text, amount = "", tone = "") {
   renderEvents();
 }
 
-// --------------------------------------------------
+ 
 // GAME PANEL
-// --------------------------------------------------
+ 
 
 function updatePanel(flight) {
   if (!flight) return;
@@ -366,9 +366,9 @@ function updatePanel(flight) {
   }
 }
 
-// --------------------------------------------------
+ 
 // AIRPORT SERVICES
-// --------------------------------------------------
+ 
 
 function showInfo(title, text) {
   display("service-title", title);
@@ -594,9 +594,9 @@ function showInventory() {
   );
 }
 
-// --------------------------------------------------
+ 
 // FUEL TRADING
-// --------------------------------------------------
+ 
 
 function calculateTrade() {
   if (!saved?.flight) {
@@ -807,9 +807,9 @@ function openFuelTrade() {
   updateTradePreview();
 }
 
-// --------------------------------------------------
+ 
 // GAME RESULTS
-// --------------------------------------------------
+ 
 
 function getCompletionReason(flight) {
   switch (flight.end_reason) {
@@ -858,9 +858,9 @@ function showGameResult(flight) {
   if (!result.open) result.showModal();
 }
 
-// --------------------------------------------------
+ 
 // FLIGHT MANAGEMENT
-// --------------------------------------------------
+ 
 
 async function openFlight(action) {
   if (pending) return;
@@ -922,9 +922,9 @@ async function openFlight(action) {
   }
 }
 
-// --------------------------------------------------
+ 
 // USERNAME AND ACCOUNT
-// --------------------------------------------------
+ 
 
 function usernameLooksValid(value) {
   return /^[A-Za-z0-9_]{3,20}$/.test(value);
@@ -1100,9 +1100,9 @@ function signOut() {
   showStart();
 }
 
-// --------------------------------------------------
+ 
 // EVENT HANDLERS
-// --------------------------------------------------
+ 
 
 byId("play").onclick = showStart;
 
@@ -1241,9 +1241,9 @@ document.addEventListener("keydown", event => {
   }
 });
 
-// --------------------------------------------------
+ 
 // BACKEND HEALTH CHECK
-// --------------------------------------------------
+ 
 
 async function checkHealth() {
   try {

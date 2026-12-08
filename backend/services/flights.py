@@ -3,6 +3,7 @@ from decimal import Decimal, ROUND_CEILING
 
 from flight_fuel_calc.flight_distance import Fuel_consumption
 from services.actions import ActionError
+from services.restrictions import read_airport_access, record_return_lock
 
 
 def flight_estimate(origin, destination, plane):
@@ -76,11 +77,13 @@ def fly(cursor, game, params):
     """, (game["id"],))
     visit = cursor.fetchone()
     sequence = visit["sequence_no"] if visit else 0
-    cursor.execute("""
-        SELECT * FROM airport_access WHERE game_id = %s AND airport_ident = %s FOR UPDATE
-    """, (game["id"], destination_ident))
-    if airport_locked(cursor.fetchone(), game["game_time"], sequence):
-        raise ActionError("AIRPORT_LOCKED", "This airport is temporarily locked.")
+    lock = read_airport_access(cursor, game["id"]).get(destination_ident)
+    if airport_locked(lock, game["game_time"], sequence):
+        until = lock["locked_until_game_time"]
+        message = "This airport is temporarily locked."
+        if until is not None and until > game["game_time"]:
+            message = f"Return is locked until game minute {until}. Wait {until - game['game_time']} minutes."
+        raise ActionError("AIRPORT_LOCKED", message)
     fuel = Decimal(str(estimate["fuel_required"]))
     if plane["fuel"] < fuel:
         raise ActionError("INSUFFICIENT_FUEL", "Not enough fuel for this flight.")
@@ -117,4 +120,5 @@ def fly(cursor, game, params):
         INSERT INTO airport_visit (game_id, airport_ident, sequence_no, arrived_at_game_time)
         VALUES (%s, %s, %s, %s)
     """, (game["id"], destination_ident, sequence + 1, arrival_time))
+    record_return_lock(cursor, game["id"], game["location"], game["game_time"])
     return {"origin_ident": game["location"], "destination_ident": destination_ident, **estimate}

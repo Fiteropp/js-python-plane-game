@@ -7,6 +7,7 @@ from extensions import get_db
 from routes.games import _authorize_game
 from services.actions import ActionError
 from services.flights import airport_locked, flight_estimate
+from services.restrictions import read_airport_access
 
 airports_bp = Blueprint("airports", __name__)
 
@@ -57,8 +58,7 @@ def routes(game_id):
             if game is None:
                 return {"error": "Game session not found."}, 404
             rows = read_airports(cursor)
-            cursor.execute("SELECT * FROM airport_access WHERE game_id = %s", (game_id,))
-            access = {row["airport_ident"]: row for row in cursor.fetchall()}
+            access = read_airport_access(cursor, game_id)
             cursor.execute("SELECT COALESCE(MAX(sequence_no), 0) AS visit_seq FROM airport_visit WHERE game_id = %s", (game_id,))
             visit_seq = cursor.fetchone()["visit_seq"]
 
@@ -96,8 +96,14 @@ def routes(game_id):
                 **estimate, "blocked_by": blocked,
                 "locked_until_game_time": lock["locked_until_game_time"] if locked else None,
                 "lock_reason": lock["lock_reason"] if locked else None,
+                "remaining_minutes": max(0, lock["locked_until_game_time"] - game["game_time"])
+                    if locked and lock["locked_until_game_time"] is not None else None,
             })
-        return {"state_version": game["state_version"], "routes": destinations}
+        temporary = [route for route in destinations if route["blocked_by"] == ["AIRPORT_LOCKED"]
+                     and route["remaining_minutes"] is not None]
+        next_unlock = min((route["locked_until_game_time"] for route in temporary), default=None)
+        return {"state_version": game["state_version"], "routes": destinations,
+                "can_wait": game["status"] == "active", "next_unlock_game_time": next_unlock}
     except ActionError as error:
         return {"error": str(error), "code": error.code}, error.status
     except pymysql.MySQLError:

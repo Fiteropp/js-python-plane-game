@@ -13,7 +13,8 @@ from services.actions import (
     rollback_action,
     save_action,
 )
-from services.flights import fly
+from services.flights import fly, airport_locked
+from services.restrictions import read_airport_access
 from services.visits import read_visit_history, read_last_departures
 from utils.account_keygen import generate_and_hash_key, key_prefix, normalise_key, verify_key
 
@@ -77,16 +78,10 @@ def _session_state(cursor, game_id):
     )
     delivery = cursor.fetchone()
 
-    cursor.execute(
-        """
-        SELECT airport_ident, is_locked, locked_until_game_time,
-               unlock_at_visit_seq, lock_reason
-        FROM airport_access
-        WHERE game_id = %s
-        """,
-        (game_id,),
-    )
-    airport_access = cursor.fetchall()
+    airport_access = read_airport_access(cursor, game_id).values()
+    cursor.execute("SELECT COALESCE(MAX(sequence_no), 0) AS sequence_no FROM airport_visit WHERE game_id = %s", (game_id,))
+    sequence = cursor.fetchone()["sequence_no"]
+    airport_access = [row for row in airport_access if airport_locked(row, game["game_time"], sequence)]
 
     cursor.execute(
         """

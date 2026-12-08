@@ -115,12 +115,13 @@ class FlightTests(GameTestCase):
         plane = self.sql("SELECT * FROM plane WHERE game_id = %s", (self.game_id,))[0]
         self.assertEqual(plane["total_flight_time"], 58)
         self.assertEqual(plane["total_distance_km"], Decimal("100.77"))
+        self.sql("UPDATE game SET game_time = 120 WHERE id = %s", (self.game_id,))
         self.command.update(command_id=str(uuid.uuid4()), expected_version=2, params={"destination_ident": "EFHK"})
         self.assertEqual(self.client.post(self.url, json=self.command).status_code, 200)
         visits = self.sql("SELECT * FROM airport_visit WHERE game_id = %s ORDER BY sequence_no", (self.game_id,))
         self.assertEqual(len(visits), 3)
-        self.assertEqual(visits[1]["departed_at_game_time"], 58)
-        self.assertEqual(visits[2]["arrived_at_game_time"], 116)
+        self.assertEqual(visits[1]["departed_at_game_time"], 120)
+        self.assertEqual(visits[2]["arrived_at_game_time"], 178)
 
     def test_exact_fuel_and_condition_threshold(self):
         self.sql("UPDATE plane SET condition_pct = 50, fuel = 20.12 WHERE game_id = %s", (self.game_id,))
@@ -157,6 +158,7 @@ class FlightTests(GameTestCase):
                 response = self.client.post(self.url, json=self.command)
                 self.assertEqual(response.status_code, 200, response.json)
                 self.command.update(command_id=str(uuid.uuid4()), expected_version=2, params={"destination_ident": "EFHK"})
+                self.sql("UPDATE game SET game_time = 120 WHERE id = %s", (self.game_id,))
 
     def test_unavailable_aircraft_and_fuel(self):
         for fuel, condition, status, code in [
@@ -261,6 +263,7 @@ class FlightTests(GameTestCase):
 
     def test_failed_return_keeps_current_visit_open(self):
         self.assertEqual(self.client.post(self.url, json=self.command).status_code, 200)
+        self.sql("UPDATE game SET game_time = 120 WHERE id = %s", (self.game_id,))
         self.command.update(command_id=str(uuid.uuid4()), expected_version=2, params={"destination_ident": "EFHK"})
         before = self.snapshot()
         with patch("services.actions.record_action", side_effect=pymysql.OperationalError("Storage failed")):
@@ -270,4 +273,4 @@ class FlightTests(GameTestCase):
         self.assertEqual(self.snapshot(), before)
         response = self.client.post(self.url, json=self.command)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json["state"]["game_time"], 116)
+        self.assertEqual(response.json["state"]["game_time"], 178)

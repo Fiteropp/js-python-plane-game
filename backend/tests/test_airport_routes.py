@@ -51,7 +51,7 @@ class AirportRoutesTest(unittest.TestCase):
                                 condition_pct REAL, speed_kmh REAL, status TEXT);
             CREATE TABLE airport_access (game_id TEXT, airport_ident TEXT, is_locked INTEGER,
                 locked_until_game_time INTEGER, unlock_at_visit_seq INTEGER, lock_reason TEXT);
-            CREATE TABLE airport_visit (game_id TEXT, sequence_no INTEGER);
+            CREATE TABLE airport_visit (game_id TEXT, sequence_no INTEGER, airport_ident TEXT, departed_at_game_time INTEGER);
             INSERT INTO airport VALUES ('EFHK', 'Helsinki', 60.3172, 24.9633),
                 ('EETN', 'Tallinn', 59.4133, 24.8328), ('EVRA', 'Riga', 56.9236, 23.9711),
                 ('EPWA', 'Warsaw', 52.1657, 20.9671), ('MISSING', 'No coordinates', NULL, NULL);
@@ -101,7 +101,7 @@ class AirportRoutesTest(unittest.TestCase):
         self.assertNotIn("AIRPORT_LOCKED", tallinn()["blocked_by"])
         self.sql.execute("UPDATE airport_access SET locked_until_game_time = NULL, unlock_at_visit_seq = 2")
         self.assertIn("AIRPORT_LOCKED", tallinn()["blocked_by"])
-        self.sql.execute("INSERT INTO airport_visit VALUES (?, 2)", (GAME_ID,))
+        self.sql.execute("INSERT INTO airport_visit (game_id, sequence_no) VALUES (?, 2)", (GAME_ID,))
         self.assertNotIn("AIRPORT_LOCKED", tallinn()["blocked_by"])
         self.sql.execute("UPDATE airport_access SET unlock_at_visit_seq = NULL")
         self.assertIn("AIRPORT_LOCKED", tallinn()["blocked_by"])

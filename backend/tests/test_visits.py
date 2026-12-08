@@ -48,13 +48,19 @@ class VisitTests(GameTestCase):
         first = self.fly("EETN", 1, command)
         self.assertEqual(first.status_code, 200)
         self.assertEqual(self.fly("EETN", 1, command).json, first.json)
-        self.assertEqual(self.fly("EFHK", 2).status_code, 200)
+        self.assertEqual(self.client.post("/api/v1/games/" + self.game_id + "/commands", json={
+            "command_id": str(uuid.uuid4()), "expected_version": 2, "type": "wait", "params": {"minutes": 62}
+        }).status_code, 200)
+        self.assertEqual(self.fly("EFHK", 3).status_code, 200)
         history = self.history()
         self.assertEqual([(v["airport_ident"], v["sequence_no"], v["arrived_at_game_time"], v["departed_at_game_time"])
-                          for v in history["visits"]], [("EFHK", 1, 0, 0), ("EETN", 2, 58, 58), ("EFHK", 3, 116, None)])
-        self.assertEqual(history["last_departures"], {"EFHK": 0, "EETN": 58})
-        self.assertEqual(self.fly("EETN", 3).status_code, 200)
-        self.assertEqual(self.history()["last_departures"]["EFHK"], 116)
+                          for v in history["visits"]], [("EFHK", 1, 0, 0), ("EETN", 2, 58, 120), ("EFHK", 3, 178, None)])
+        self.assertEqual(history["last_departures"], {"EFHK": 0, "EETN": 120})
+        self.assertEqual(self.client.post("/api/v1/games/" + self.game_id + "/commands", json={
+            "command_id": str(uuid.uuid4()), "expected_version": 4, "type": "wait", "params": {"minutes": 62}
+        }).status_code, 200)
+        self.assertEqual(self.fly("EETN", 5).status_code, 200)
+        self.assertEqual(self.history()["last_departures"]["EFHK"], 240)
 
     def test_history_survives_new_app_and_finished_session(self):
         self.assertEqual(self.fly("EETN", 1).status_code, 200)

@@ -150,7 +150,7 @@
           <div class="airport-actions">
             <span class="jobs-status"><span id="jobs-status-dot" class="status-dot"></span><span id="jobs-status-label">No jobs available</span></span>
             <button id="view-jobs" class="btn btn-primary btn-sm">View jobs</button>
-            <button id="refuel" class="btn btn-sm">Refuel</button>
+            <button id="refuel" class="btn btn-sm">Fuel Market</button>
             <button id="service" class="btn btn-sm">Service</button>
           </div>
         </div>
@@ -277,8 +277,139 @@
       </dialog>
     </section>
   </main>
-  <dialog id="game-result" class="overlay info-overlay" aria-labelledby="result-title"><div class="overlay-header"><h2 id="result-title"></h2></div><div class="overlay-body"><button id="result-log" class="btn">Open log</button><form method="dialog"><button class="btn">Back to game</button></form></div></dialog>
-  <dialog id="history" class="overlay info-overlay" aria-labelledby="history-title"><div class="overlay-header"><h2 id="history-title">Game history</h2></div><div class="overlay-body"><ol id="history-entries"></ol><p id="history-status" role="status"></p><button id="history-more" class="btn" hidden>Load more</button><button id="history-retry" class="btn" hidden>Retry</button><form method="dialog"><button class="btn">Back</button></form></div></dialog>
+  
+<dialog id="game-result" class="result-overlay">
+
+    <div id="result-banner">
+
+        <h1 id="result-title"></h1>
+
+        <p id="result-reason"></p>
+
+    </div>
+
+    <div class="result-statistics">
+
+        <h3>Final Statistics</h3>
+
+        <p>Money:
+            <strong id="result-money"></strong>
+        </p>
+
+        <p>Fuel:
+            <strong id="result-fuel"></strong>
+        </p>
+
+        <p>Aircraft condition:
+            <strong id="result-condition"></strong>
+        </p>
+
+        <p>Reputation:
+            <strong id="result-reputation"></strong>
+        </p>
+
+        <p>Final airport:
+            <strong id="result-airport"></strong>
+        </p>
+
+    </div>
+
+    <button id="result-new-game">
+        New Game
+    </button>
+
+    <button id="result-main-menu">
+        Main Menu
+    </button>
+
+</dialog>
+
+<dialog id="history" class="overlay info-overlay" aria-labelledby="history-title"><div class="overlay-header"><h2 id="history-title">Game history</h2></div><div class="overlay-body"><ol id="history-entries"></ol><p id="history-status" role="status"></p><button id="history-more" class="btn" hidden>Load more</button><button id="history-retry" class="btn" hidden>Retry</button><form method="dialog"><button class="btn">Back</button></form></div></dialog>
+
+
+  <dialog id="fuel-trade" class="overlay trade-overlay">
+
+      <div class="overlay-header">
+          <h2>Fuel Market</h2>
+          <button data-close="fuel-trade">×</button>
+      </div>
+
+      <div class="overlay-body">
+
+          <div class="trade-options">
+              <button id="trade-buy" class="active">
+                  Buy Fuel
+              </button>
+
+              <button id="trade-sell">
+                  Sell Fuel
+              </button>
+          </div>
+
+          <div class="fuel-prices">
+              <p>Buy price: <strong id="buy-price">—</strong></p>
+              <p>Sell price: <strong id="sell-price">—</strong></p>
+          </div>
+
+          <label for="fuel-quantity">
+              Fuel quantity (litres)
+          </label>
+
+          <div class="quantity-controls">
+              <button id="quantity-minus">−</button>
+
+              <input
+                  id="fuel-quantity"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value="10"
+              >
+
+              <button id="quantity-plus">+</button>
+          </div>
+
+          <div class="transaction-summary">
+              <p>Unit price:
+                  <strong id="unit-price">—</strong>
+              </p>
+
+              <p>Total transaction:
+                  <strong id="transaction-total">—</strong>
+              </p>
+          </div>
+
+          <div class="balance-preview">
+              <h3>Projected balances</h3>
+
+              <p>
+                  Money:
+                  <span id="current-money">—</span>
+                  →
+                  <strong id="projected-money">—</strong>
+              </p>
+
+              <p>
+                  Fuel:
+                  <span id="current-fuel">—</span>
+                  →
+                  <strong id="projected-fuel">—</strong>
+              </p>
+          </div>
+
+          <p id="trade-error" class="error-message" hidden></p>
+
+          <p id="trade-status" role="status">
+              Review your transaction.
+          </p>
+
+          <button id="confirm-trade">
+              Confirm Transaction
+          </button>
+
+      </div>
+  </dialog>
+
 
   <script src="./vendor/leaflet/leaflet.js"></script>
   <script src="./vendor/leaflet-markercluster/leaflet.markercluster.js"></script>

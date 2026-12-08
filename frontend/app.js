@@ -1,33 +1,56 @@
+
 "use strict";
 
 const byId = id => document.getElementById(id);
+
 function display(id, value) {
   const element = byId(id);
   if (element) element.textContent = value;
 }
-const format = value => Number(value).toLocaleString("en-US", { maximumFractionDigits: 0 });
-const formatDetailed = value => Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 });
-const round2 = value => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+
+const format = value =>
+  Number(value).toLocaleString("en-US", { maximumFractionDigits: 0 });
+
+const formatDetailed = value =>
+  Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+const round2 = value =>
+  Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+
 const GAME_TIME_SCALE = 1000;
 const GAME_MS_PER_MINUTE = 60000 / GAME_TIME_SCALE;
-const screenFocus = { home: "play", start: "back", claim: "username", game: "pause" };
+
+const screenFocus = {
+  home: "play",
+  start: "back",
+  claim: "username",
+  game: "pause"
+};
+
 const screenLabels = {
   home: "Plane Survival",
   start: "Start Game",
   claim: "Claim Username",
   game: "Plane Survival"
 };
+
 let saved = null;
 let pending = false;
 let events = [];
 let pendingNewFlight = false;
 let usernameCheckTimer = null;
+let tradeType = "buy";
+
+// --------------------------------------------------
+// GAME HELPERS
+// --------------------------------------------------
 
 function formatGameTime(minutes) {
   const total = Math.max(0, Math.floor(Number(minutes) || 0));
   const day = Math.floor(total / 1440) + 1;
   const hour = String(Math.floor((total % 1440) / 60)).padStart(2, "0");
   const minute = String(total % 60).padStart(2, "0");
+
   return "Day " + day + " · " + hour + ":" + minute;
 }
 
@@ -36,7 +59,9 @@ function playerLevel(reputation) {
 }
 
 function reputationScore(reputation) {
-  return Math.round(Math.max(0, Math.min(100, Number(reputation) || 0)) * 10);
+  return Math.round(
+    Math.max(0, Math.min(100, Number(reputation) || 0)) * 10
+  );
 }
 
 function shortAirportName(name) {
@@ -49,35 +74,54 @@ function codeFor(ident) {
 
 function placeName(flight) {
   const name = flight.location?.name || "";
+
   if (name) {
     return name
       .replace(/\s+International\s+Airport$/i, "")
       .replace(/\s+Airport$/i, "")
       .replace(/\s+Air\s+Base$/i, "");
   }
+
   return flight.location?.ident || "—";
 }
+
+// --------------------------------------------------
+// SCREEN MANAGEMENT
+// --------------------------------------------------
 
 function showScreen(name) {
   for (const id of ["home", "start", "claim", "game"]) {
     const section = byId(id);
     if (section) section.hidden = id !== name;
   }
-  byId("bar").hidden = name === "game";
-  byId("back").hidden = name !== "start" && name !== "claim";
+
+  const bar = byId("bar");
+  if (bar) bar.hidden = name === "game";
+
+  const back = byId("back");
+  if (back) back.hidden = name !== "start" && name !== "claim";
+
   display("caption", screenLabels[name] || "Plane Survival");
+
   const target = byId(screenFocus[name]);
   if (target && !target.disabled) target.focus();
 }
 
 function renderPilot() {
   const account = readAccount();
+
   display("pilot-name", account ? "@" + account.username : "Not signed in");
-  display("pilot-detail", account
-    ? "Progress is saved to this pilot and syncs with the recovery key."
-    : "Claim a username to save progress in the database.");
+
+  display(
+    "pilot-detail",
+    account
+      ? "Progress is saved to this pilot and syncs with the recovery key."
+      : "Claim a username to save progress in the database."
+  );
+
   const claimButton = byId("open-claim");
   if (claimButton) claimButton.hidden = Boolean(account);
+
   const signOut = byId("sign-out");
   if (signOut) signOut.hidden = !account;
 }
@@ -85,50 +129,96 @@ function renderPilot() {
 async function showStart() {
   display("message", "");
   renderPilot();
+
   try {
-    saved = readAccount() ? await resumeFlight({ silent: true }) : lastFlight();
+    saved = readAccount()
+      ? await resumeFlight({ silent: true })
+      : lastFlight();
   } catch (error) {
     saved = lastFlight();
     display("message", error.message);
   }
+
   if (saved) {
     const flight = saved.flight;
-    display("save-title", "Level " + playerLevel(flight.reputation) + " · " + placeName(flight));
-    display("save-detail", format(reputationScore(flight.reputation)) + " / 1,000 reputation · $" + format(flight.money) +
-      " · " + (flight.aircraft?.name || "Starter aircraft"));
+
+    display(
+      "save-title",
+      "Level " + playerLevel(flight.reputation) + " · " + placeName(flight)
+    );
+
+    display(
+      "save-detail",
+      format(reputationScore(flight.reputation)) +
+        " / 1,000 reputation · $" +
+        format(flight.money) +
+        " · " +
+        (flight.aircraft?.name || "Starter aircraft")
+    );
+
     display("model", flight.aircraft?.name || "Starter aircraft");
+
     const cargo = Number(flight.cargo_capacity) || 0;
-    display("air-detail", cargo > 0
-      ? format(cargo) + " kg capacity · " + format(flight.aircraft_condition) + "% condition"
-      : format(flight.aircraft_condition) + "% condition · " + format(flight.fuel_capacity) + " L tank");
+
+    display(
+      "air-detail",
+      cargo > 0
+        ? format(cargo) +
+            " kg capacity · " +
+            format(flight.aircraft_condition) +
+            "% condition"
+        : format(flight.aircraft_condition) +
+            "% condition · " +
+            format(flight.fuel_capacity) +
+            " L tank"
+    );
   } else {
     display("save-title", "No saved flight");
-    display("save-detail", readAccount()
-      ? "Start a new flight below. Progress will be saved to the database."
-      : "Claim a username and start a new flight below.");
+
+    display(
+      "save-detail",
+      readAccount()
+        ? "Start a new flight below. Progress will be saved to the database."
+        : "Claim a username and start a new flight below."
+    );
+
     display("model", "Starter aircraft");
     display("air-detail", "Assigned at departure");
   }
-  byId("continue").disabled = !saved;
-  byId("new").classList.toggle("secondary", Boolean(saved));
+
+  const continueButton = byId("continue");
+  if (continueButton) continueButton.disabled = !saved;
+
+  const newButton = byId("new");
+  if (newButton) newButton.classList.toggle("secondary", Boolean(saved));
+
   showScreen("start");
 }
 
 function showClaim() {
   display("claim-message", "");
   display("username-status", "");
+
   byId("username").value = "";
   byId("recovery-key").value = "";
+
   byId("claim-username").disabled = false;
   byId("load-progress").disabled = false;
+
   showScreen("claim");
   byId("username").focus();
 }
 
+// --------------------------------------------------
+// EVENT LOG
+// --------------------------------------------------
+
 function renderEvents() {
   const list = byId("event-log");
   if (!list) return;
+
   list.replaceChildren();
+
   if (!events.length) {
     const empty = document.createElement("li");
     empty.className = "event-empty";
@@ -136,98 +226,658 @@ function renderEvents() {
     list.append(empty);
     return;
   }
+
   for (const event of events) {
     const row = document.createElement("li");
+
     const label = document.createElement("span");
     label.textContent = event.text;
     row.append(label);
+
     if (event.amount) {
       const amount = document.createElement("span");
-      amount.className = "event-amount" + (event.tone ? " " + event.tone : "");
+      amount.className =
+        "event-amount" + (event.tone ? " " + event.tone : "");
       amount.textContent = event.amount;
       row.append(amount);
     }
+
     list.append(row);
   }
 }
 
 function addEvent(text, amount = "", tone = "") {
   events.push({ text, amount, tone });
+
   if (events.length > 3) events.shift();
+
   renderEvents();
 }
 
+// --------------------------------------------------
+// GAME PANEL
+// --------------------------------------------------
+
 function updatePanel(flight) {
   if (!flight) return;
+
   const ident = flight.location?.ident || "—";
   const airport = window.MapApp?.getAirport(ident);
   const name = shortAirportName(airport?.name || flight.location?.name || ident);
   const meta = window.MapApp?.airportMeta(ident) || ident;
+
   const fuel = Number(flight.fuel) || 0;
   const capacity = Number(flight.fuel_capacity) || 0;
   const condition = Number(flight.aircraft_condition) || 0;
-  const reputation = Math.max(0, Math.min(100, Number(flight.reputation) || 0));
+  const reputation = Math.max(
+    0,
+    Math.min(100, Number(flight.reputation) || 0)
+  );
   const money = Number(flight.money) || 0;
-  const burn = Number(flight.fuel_burn_per_km) > 0
-    ? Number(flight.fuel_burn_per_km)
-    : (condition < 50 ? 0.125 : 0.1);
+
+  const burn =
+    Number(flight.fuel_burn_per_km) > 0
+      ? Number(flight.fuel_burn_per_km)
+      : condition < 50
+        ? 0.125
+        : 0.1;
 
   display("current-airport-name", name);
   display("current-airport-meta", meta);
   display("airport-fuel-pill", "Fuel " + format(fuel) + " L");
   display("airport-condition-pill", "Condition " + format(condition) + "%");
-  byId("airport-condition-pill").className = "pill " + (
-    condition >= 70 ? "pill-green" : condition >= 40 ? "pill-orange" : "pill-red"
-  );
+
+  const conditionPill = byId("airport-condition-pill");
+  if (conditionPill) {
+    conditionPill.className =
+      "pill " +
+      (condition >= 70
+        ? "pill-green"
+        : condition >= 40
+          ? "pill-orange"
+          : "pill-red");
+  }
 
   display("fuel-value", format(fuel) + " / " + format(capacity) + " L");
-  byId("fuel-fill").style.width = (capacity > 0 ? Math.min(100, fuel / capacity * 100) : 0) + "%";
+
+  const fuelFill = byId("fuel-fill");
+  if (fuelFill) {
+    fuelFill.style.width =
+      (capacity > 0 ? Math.min(100, (fuel / capacity) * 100) : 0) + "%";
+  }
+
   display("fuel-range", "Range " + format(Math.round(fuel / burn)) + " km");
   display("fuel-burn", "Consumption " + format(burn * 100) + " L / 100 km");
 
   display("plane-condition", "Condition " + format(condition) + "%");
-  byId("durability-fill").style.width = Math.max(0, Math.min(100, condition)) + "%";
+
+  const durabilityFill = byId("durability-fill");
+  if (durabilityFill) {
+    durabilityFill.style.width =
+      Math.max(0, Math.min(100, condition)) + "%";
+  }
 
   display("player-level", "Level " + playerLevel(reputation));
-  display("player-reputation", format(reputationScore(reputation)) + " / 1,000 reputation");
-  byId("reputation-fill").style.width = reputation + "%";
+  display(
+    "player-reputation",
+    format(reputationScore(reputation)) + " / 1,000 reputation"
+  );
+
+  const reputationFill = byId("reputation-fill");
+  if (reputationFill) reputationFill.style.width = reputation + "%";
+
   display("player-balance", "$" + format(money));
 
   display("game-time-display", formatGameTime(flight.game_time));
   display("game-speed-display", "×" + GAME_TIME_SCALE);
+
   const delivery = flight.active_delivery;
   let deliveryText = "No active delivery.";
+
   if (delivery) {
     const remaining = delivery.deadline_game_time - flight.game_time;
-    deliveryText = delivery.origin + " → " + delivery.destination + " · Payment $" + formatDetailed(delivery.reward_money);
-    if (delivery.deadline_game_time != null) deliveryText += remaining < 0 ? " · Overdue" : " · " + remaining + " min remaining";
+
+    deliveryText =
+      delivery.origin +
+      " → " +
+      delivery.destination +
+      " · Payment $" +
+      formatDetailed(delivery.reward_money);
+
+    if (delivery.deadline_game_time != null) {
+      deliveryText +=
+        remaining < 0
+          ? " · Overdue"
+          : " · " + remaining + " min remaining";
+    }
   }
+
   display("active-delivery", deliveryText);
-  document.dispatchEvent(new CustomEvent("game-state", { detail: flight }));
+
+  document.dispatchEvent(
+    new CustomEvent("game-state", { detail: flight })
+  );
+
+  if (
+    flight.status === "won" ||
+    flight.status === "lost"
+  ) {
+    showGameResult(flight);
+  }
 }
+
+// --------------------------------------------------
+// AIRPORT SERVICES
+// --------------------------------------------------
 
 function showInfo(title, text) {
   display("service-title", title);
   display("service-info", text);
+
   const dialog = byId("airport-service");
-  if (!dialog.open) dialog.showModal();
+
+  if (dialog && !dialog.open) {
+    dialog.showModal();
+  }
 }
 
 function openService(kind) {
   if (!saved) return;
+
   const flight = saved.flight;
-  showInfo(kind + " · " + codeFor(flight.location.ident), "No delivery jobs are available at this airport yet.");
+
+  showInfo(
+    kind + " · " + codeFor(flight.location.ident),
+    "No delivery jobs are available at this airport yet."
+  );
 }
+
+async function refuel() {
+  if (!saved) return;
+
+  const flight = saved.flight;
+
+  if (saved.source !== "local") {
+    try {
+      const { saved: next, result } = await sendCommand(
+        flight,
+        "refuel",
+        { litres: "full" }
+      );
+
+      saved = next;
+
+      updatePanel(next.flight);
+      window.MapApp?.setFlight(next.flight);
+      window.MapApp?.closePopup();
+
+      addEvent(
+        "Refueled at " + codeFor(next.flight.location.ident),
+        "−$" + format(result.total_price)
+      );
+
+      if (typeof loadRoutes === "function") loadRoutes();
+    } catch (error) {
+      showInfo(
+        "Refuel · " + codeFor(flight.location.ident),
+        error.message
+      );
+    }
+
+    return;
+  }
+
+  const capacity = Number(flight.fuel_capacity) || 0;
+  const fuel = Number(flight.fuel) || 0;
+  const missing = round2(capacity - fuel);
+
+  if (missing <= 0.01) {
+    showInfo(
+      "Refuel · " + codeFor(flight.location.ident),
+      "The tank is already full."
+    );
+    return;
+  }
+
+  const price = 2;
+
+  const litres = Math.min(
+    missing,
+    Math.floor((Number(flight.money) / price) * 100) / 100
+  );
+
+  if (litres <= 0) {
+    showInfo(
+      "Refuel · " + codeFor(flight.location.ident),
+      "Not enough credits to buy fuel."
+    );
+    return;
+  }
+
+  const cost = round2(litres * price);
+
+  const next = {
+    ...flight,
+    fuel: round2(fuel + litres),
+    money: round2(Number(flight.money) - cost)
+  };
+
+  saved = saveFlight("local", next);
+
+  updatePanel(next);
+  window.MapApp?.setFlight(next);
+  window.MapApp?.closePopup();
+
+  addEvent(
+    "Refueled at " + codeFor(next.location.ident),
+    "−$" + format(cost)
+  );
+
+  if (typeof loadRoutes === "function") loadRoutes();
+}
+
+async function service() {
+  if (!saved) return;
+
+  const flight = saved.flight;
+
+  if (saved.source !== "local") {
+    try {
+      const { saved: next, result } = await sendCommand(
+        flight,
+        "service",
+        { points: "full" }
+      );
+
+      saved = next;
+
+      updatePanel(next.flight);
+      window.MapApp?.setFlight(next.flight);
+      window.MapApp?.closePopup();
+
+      addEvent(
+        "Serviced at " + codeFor(next.flight.location.ident),
+        "−$" + format(result.cost)
+      );
+
+      if (typeof loadRoutes === "function") loadRoutes();
+    } catch (error) {
+      showInfo(
+        "Service · " + codeFor(flight.location.ident),
+        error.message
+      );
+    }
+
+    return;
+  }
+
+  const condition = Number(flight.aircraft_condition) || 0;
+  const missing = Math.max(0, 100 - condition);
+
+  if (missing <= 0.01) {
+    showInfo(
+      "Service · " + codeFor(flight.location.ident),
+      "The aircraft is already in perfect condition."
+    );
+    return;
+  }
+
+  const rate = 20;
+
+  const points = Math.min(
+    missing,
+    Math.floor((Number(flight.money) / rate) * 100) / 100
+  );
+
+  if (points <= 0) {
+    showInfo(
+      "Service · " + codeFor(flight.location.ident),
+      "Not enough credits for a repair."
+    );
+    return;
+  }
+
+  const cost = round2(points * rate);
+
+  const next = {
+    ...flight,
+    aircraft_condition: round2(condition + points),
+    money: round2(Number(flight.money) - cost)
+  };
+
+  saved = saveFlight("local", next);
+
+  updatePanel(next);
+  window.MapApp?.setFlight(next);
+  window.MapApp?.closePopup();
+
+  addEvent(
+    "Serviced at " + codeFor(next.location.ident),
+    "−$" + format(cost)
+  );
+
+  if (typeof loadRoutes === "function") loadRoutes();
+}
+
+function showAircraftStats() {
+  if (!saved) return;
+
+  const flight = saved.flight;
+  const condition = Number(flight.aircraft_condition) || 0;
+  const burn = Number(flight.fuel_burn_per_km) || 0.1;
+
+  showInfo(
+    "Aircraft · " + (flight.aircraft?.name || "Starter aircraft"),
+    "Condition: " + format(condition) + "%\n" +
+      "Fuel: " +
+      format(flight.fuel) +
+      " / " +
+      format(flight.fuel_capacity) +
+      " L\n" +
+      "Speed: " +
+      format(flight.speed_kmh || 220) +
+      " km/h\n" +
+      "Consumption: " +
+      format(burn * 100) +
+      " L / 100 km"
+  );
+}
+
+function showInventory() {
+  if (!saved) return;
+
+  const capacity = Number(saved.flight.cargo_capacity) || 0;
+
+  showInfo(
+    "Inventory · " + codeFor(saved.flight.location.ident),
+    "Cargo capacity: " + format(capacity) + " kg\nNo cargo loaded."
+  );
+}
+
+// --------------------------------------------------
+// FUEL TRADING
+// --------------------------------------------------
+
+function calculateTrade() {
+  if (!saved?.flight) {
+    return { error: "No active flight." };
+  }
+
+  const flight = saved.flight;
+  const market = flight.market;
+
+  if (!market) {
+    return { error: "Fuel trading is unavailable at this airport." };
+  }
+
+  const quantity = Number(byId("fuel-quantity")?.value);
+  const buyPrice = Number(market.buy_price);
+  const sellPrice = Number(market.sell_price);
+
+  const price = tradeType === "buy" ? buyPrice : sellPrice;
+  const total = round2(quantity * price);
+
+  const money = Number(flight.money) || 0;
+  const fuel = Number(flight.fuel) || 0;
+  const capacity = Number(flight.fuel_capacity) || 0;
+
+  const projectedMoney =
+    tradeType === "buy" ? money - total : money + total;
+
+  const projectedFuel =
+    tradeType === "buy" ? fuel + quantity : fuel - quantity;
+
+  let error = "";
+
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    error = "Enter a valid fuel quantity.";
+  } else if (!Number.isFinite(price) || price <= 0) {
+    error = "Fuel price is unavailable.";
+  } else if (tradeType === "buy" && total > money) {
+    error = "Not enough money.";
+  } else if (tradeType === "buy" && projectedFuel > capacity) {
+    error = "Not enough tank capacity.";
+  } else if (tradeType === "sell" && quantity > fuel) {
+    error = "Not enough fuel to sell.";
+  }
+
+  return {
+    quantity,
+    price,
+    total,
+    money,
+    fuel,
+    projectedMoney,
+    projectedFuel,
+    error
+  };
+}
+
+function updateTradePreview() {
+  const trade = calculateTrade();
+
+  display(
+    "unit-price",
+    Number.isFinite(trade.price) ? trade.price.toFixed(2) : "—"
+  );
+
+  display(
+    "transaction-total",
+    Number.isFinite(trade.total) ? trade.total.toFixed(2) : "—"
+  );
+
+  display(
+    "current-money",
+    Number.isFinite(trade.money) ? trade.money.toFixed(2) : "—"
+  );
+
+  display(
+    "current-fuel",
+    Number.isFinite(trade.fuel) ? trade.fuel.toFixed(1) + " L" : "—"
+  );
+
+  display(
+    "projected-money",
+    Number.isFinite(trade.projectedMoney)
+      ? trade.projectedMoney.toFixed(2)
+      : "—"
+  );
+
+  display(
+    "projected-fuel",
+    Number.isFinite(trade.projectedFuel)
+      ? trade.projectedFuel.toFixed(1) + " L"
+      : "—"
+  );
+
+  const errorElement = byId("trade-error");
+
+  if (errorElement) {
+    errorElement.textContent = trade.error || "";
+    errorElement.hidden = !trade.error;
+  }
+
+  const confirmButton = byId("confirm-trade");
+
+  if (confirmButton) {
+    confirmButton.disabled = Boolean(trade.error) || saved?.source === "local";
+  }
+}
+
+function setTradeType(type) {
+  tradeType = type;
+
+  const buyButton = byId("trade-buy");
+  const sellButton = byId("trade-sell");
+
+  if (buyButton) buyButton.classList.toggle("active", type === "buy");
+  if (sellButton) sellButton.classList.toggle("active", type === "sell");
+
+  updateTradePreview();
+}
+
+async function confirmTrade() {
+  if (!saved?.flight) return;
+
+  if (saved.source === "local") {
+    display(
+      "trade-error",
+      "Fuel trading requires a server-backed flight."
+    );
+    return;
+  }
+
+  const trade = calculateTrade();
+
+  if (trade.error) {
+    updateTradePreview();
+    return;
+  }
+
+  const confirmed = window.confirm(
+    `Confirm ${tradeType} of ${trade.quantity} litres?\n\n` +
+      `Total: ${trade.total.toFixed(2)}`
+  );
+
+  if (!confirmed) return;
+
+  const confirmButton = byId("confirm-trade");
+  if (confirmButton) confirmButton.disabled = true;
+
+  try {
+    const { saved: next, result } = await sendCommand(
+      saved.flight,
+      "trade_fuel",
+      {
+        direction: tradeType,
+        litres: trade.quantity
+      }
+    );
+
+    saved = next;
+
+    updatePanel(next.flight);
+    window.MapApp?.setFlight(next.flight);
+    window.MapApp?.closePopup();
+
+    addEvent(
+      tradeType === "buy" ? "Bought fuel" : "Sold fuel",
+      (tradeType === "buy" ? "−$" : "+$") +
+        format(result?.total_price ?? trade.total)
+    );
+
+    if (typeof loadRoutes === "function") loadRoutes();
+
+    const dialog = byId("fuel-trade");
+    if (dialog?.open) dialog.close();
+  } catch (error) {
+    const errorElement = byId("trade-error");
+
+    if (errorElement) {
+      errorElement.hidden = false;
+      errorElement.textContent = error.message || "Transaction failed.";
+    }
+  } finally {
+    updateTradePreview();
+  }
+}
+
+function openFuelTrade() {
+  if (!saved?.flight) return;
+
+  const dialog = byId("fuel-trade");
+
+  if (!dialog) {
+    showInfo(
+      "Fuel Trading",
+      "The fuel trading dialog could not be found. Check the fuel-trade element in index.html."
+    );
+    return;
+  }
+
+  const quantityInput = byId("fuel-quantity");
+  if (quantityInput && !quantityInput.value) {
+    quantityInput.value = "1";
+  }
+
+  setTradeType("buy");
+
+  if (!dialog.open) dialog.showModal();
+
+  updateTradePreview();
+}
+
+// --------------------------------------------------
+// GAME RESULTS
+// --------------------------------------------------
+
+function getCompletionReason(flight) {
+  switch (flight.end_reason) {
+    case "money":
+      return "You reached the required money target.";
+
+    case "reputation":
+      return "You reached the required reputation target.";
+
+    case "aircraft_destroyed":
+      return "Your aircraft was destroyed.";
+
+    case "cannot_refuel":
+      return "You cannot continue your journey because you cannot afford the required fuel.";
+
+    default:
+      return flight.status === "won"
+        ? "You successfully completed the game."
+        : "Your game has ended.";
+  }
+}
+
+function showGameResult(flight) {
+  if (!flight) return;
+
+  const result = byId("game-result");
+  if (!result) return;
+
+  const victory = flight.status === "won";
+
+  display("result-title", victory ? "VICTORY!" : "GAME OVER");
+
+  const banner = byId("result-banner");
+  if (banner) banner.classList.toggle("defeat", !victory);
+
+  display("result-reason", getCompletionReason(flight));
+  display("result-money", Number(flight.money ?? 0).toFixed(2));
+  display("result-fuel", (Number(flight.fuel) || 0) + " L");
+  display(
+    "result-condition",
+    (Number(flight.aircraft_condition) || 0) + "%"
+  );
+  display("result-reputation", flight.reputation ?? 0);
+  display("result-airport", flight.location?.ident || "—");
+
+  if (!result.open) result.showModal();
+}
+
+// --------------------------------------------------
+// FLIGHT MANAGEMENT
+// --------------------------------------------------
 
 async function openFlight(action) {
   if (pending) return;
+
   if (action === "new" && !readAccount()) {
     pendingNewFlight = true;
     showClaim();
     return;
   }
+
   pending = true;
-  for (const id of ["new", "continue", "back"]) byId(id).disabled = true;
+
+  for (const id of ["new", "continue", "back"]) {
+    const button = byId(id);
+    if (button) button.disabled = true;
+  }
+
   try {
     if (action === "new") {
       display("message", "Starting flight…");
@@ -236,125 +886,45 @@ async function openFlight(action) {
       display("message", "Loading flight…");
       saved = await resumeFlight();
     }
+
     events = [];
+
     updatePanel(saved.flight);
     showScreen("game");
+
     addEvent(action === "new" ? "Flight started" : "Flight resumed");
+
     if (window.MapApp) await MapApp.show(saved.flight);
-    if (typeof loadRoutes === "function") await loadRoutes();
+
+    if (typeof loadRoutes === "function") {
+      await loadRoutes();
+    }
+
+    if (
+      saved.flight.status === "won" ||
+      saved.flight.status === "lost"
+    ) {
+      showGameResult(saved.flight);
+    }
   } catch (error) {
     display("message", error.message);
     showScreen("start");
   } finally {
     pending = false;
-    byId("back").disabled = false;
-    byId("new").disabled = false;
-    byId("continue").disabled = !saved;
+
+    const back = byId("back");
+    const newButton = byId("new");
+    const continueButton = byId("continue");
+
+    if (back) back.disabled = false;
+    if (newButton) newButton.disabled = false;
+    if (continueButton) continueButton.disabled = !saved;
   }
 }
 
-async function refuel() {
-  if (!saved) return;
-  const flight = saved.flight;
-  if (saved.source !== "local") {
-    try {
-      const { saved: next, result } = await sendCommand(flight, "refuel", { litres: "full" });
-      saved = next;
-      updatePanel(next.flight);
-      window.MapApp?.setFlight(next.flight);
-      window.MapApp?.closePopup();
-      addEvent("Refueled at " + codeFor(next.flight.location.ident), "−$" + format(result.total_price));
-      if (typeof loadRoutes === "function") loadRoutes();
-    } catch (error) {
-      showInfo("Refuel · " + codeFor(flight.location.ident), error.message);
-    }
-    return;
-  }
-  const capacity = Number(flight.fuel_capacity) || 0;
-  const fuel = Number(flight.fuel) || 0;
-  const missing = round2(capacity - fuel);
-  if (missing <= 0.01) {
-    showInfo("Refuel · " + codeFor(flight.location.ident), "The tank is already full.");
-    return;
-  }
-  const price = 2;
-  const litres = Math.min(missing, Math.floor(Number(flight.money) / price * 100) / 100);
-  if (litres <= 0) {
-    showInfo("Refuel · " + codeFor(flight.location.ident), "Not enough credits to buy fuel.");
-    return;
-  }
-  const cost = round2(litres * price);
-  const next = { ...flight, fuel: round2(fuel + litres), money: round2(Number(flight.money) - cost) };
-  saved = saveFlight("local", next);
-  updatePanel(next);
-  window.MapApp?.setFlight(next);
-  window.MapApp?.closePopup();
-  addEvent("Refueled at " + codeFor(next.location.ident), "−$" + format(cost));
-  if (typeof loadRoutes === "function") loadRoutes();
-}
-
-async function service() {
-  if (!saved) return;
-  const flight = saved.flight;
-  if (saved.source !== "local") {
-    try {
-      const { saved: next, result } = await sendCommand(flight, "service", { points: "full" });
-      saved = next;
-      updatePanel(next.flight);
-      window.MapApp?.setFlight(next.flight);
-      window.MapApp?.closePopup();
-      addEvent("Serviced at " + codeFor(next.flight.location.ident), "−$" + format(result.cost));
-      if (typeof loadRoutes === "function") loadRoutes();
-    } catch (error) {
-      showInfo("Service · " + codeFor(flight.location.ident), error.message);
-    }
-    return;
-  }
-  const condition = Number(flight.aircraft_condition) || 0;
-  const missing = Math.max(0, 100 - condition);
-  if (missing <= 0.01) {
-    showInfo("Service · " + codeFor(flight.location.ident), "The aircraft is already in perfect condition.");
-    return;
-  }
-  const rate = 20;
-  const points = Math.min(missing, Math.floor(Number(flight.money) / rate * 100) / 100);
-  if (points <= 0) {
-    showInfo("Service · " + codeFor(flight.location.ident), "Not enough credits for a repair.");
-    return;
-  }
-  const cost = round2(points * rate);
-  const next = {
-    ...flight,
-    aircraft_condition: round2(condition + points),
-    money: round2(Number(flight.money) - cost)
-  };
-  saved = saveFlight("local", next);
-  updatePanel(next);
-  window.MapApp?.setFlight(next);
-  window.MapApp?.closePopup();
-  addEvent("Serviced at " + codeFor(next.location.ident), "−$" + format(cost));
-  if (typeof loadRoutes === "function") loadRoutes();
-}
-
-function showAircraftStats() {
-  if (!saved) return;
-  const flight = saved.flight;
-  const condition = Number(flight.aircraft_condition) || 0;
-  const burn = Number(flight.fuel_burn_per_km) || 0.1;
-  showInfo(
-    "Aircraft · " + (flight.aircraft?.name || "Starter aircraft"),
-    "Condition: " + format(condition) + "%\n" +
-    "Fuel: " + format(flight.fuel) + " / " + format(flight.fuel_capacity) + " L\n" +
-    "Speed: " + format(flight.speed_kmh || 220) + " km/h\n" +
-    "Consumption: " + format(burn * 100) + " L / 100 km"
-  );
-}
-
-function showInventory() {
-  if (!saved) return;
-  const capacity = Number(saved.flight.cargo_capacity) || 0;
-  showInfo("Inventory · " + codeFor(saved.flight.location.ident), "Cargo capacity: " + format(capacity) + " kg\nNo cargo loaded.");
-}
+// --------------------------------------------------
+// USERNAME AND ACCOUNT
+// --------------------------------------------------
 
 function usernameLooksValid(value) {
   return /^[A-Za-z0-9_]{3,20}$/.test(value);
@@ -363,45 +933,64 @@ function usernameLooksValid(value) {
 async function checkUsernameAvailability() {
   const value = byId("username").value.trim();
   const status = byId("username-status");
+
   if (!value) {
     status.textContent = "";
     status.className = "username-status";
     return;
   }
+
   if (!usernameLooksValid(value)) {
-    status.textContent = "3–20 characters · letters, numbers and underscores";
+    status.textContent =
+      "3–20 characters · letters, numbers and underscores";
     status.className = "username-status invalid";
     return;
   }
+
   status.textContent = "Checking…";
   status.className = "username-status";
+
   try {
     await checkUsername(value);
+
     if (byId("username").value.trim() === value) {
       status.textContent = "Available";
       status.className = "username-status available";
     }
   } catch (error) {
     if (byId("username").value.trim() !== value) return;
-    status.textContent = error.status === 409 ? "Already taken" : error.message;
+
+    status.textContent =
+      error.status === 409 ? "Already taken" : error.message;
+
     status.className = "username-status invalid";
   }
 }
 
 async function claimUsername() {
   const username = byId("username").value.trim();
+
   if (!usernameLooksValid(username)) {
-    display("claim-message", "Use 3–20 characters: letters, numbers and underscores.");
+    display(
+      "claim-message",
+      "Use 3–20 characters: letters, numbers and underscores."
+    );
     byId("username").focus();
     return;
   }
+
   byId("claim-username").disabled = true;
   byId("load-progress").disabled = true;
+
   display("claim-message", "Claiming username…");
+
   try {
     const data = await registerUsername(username);
+
     pendingNewFlight = true;
+
     display("claim-message", "");
+
     showRecoveryKey(data.username, data.plain_key);
   } catch (error) {
     display("claim-message", error.message);
@@ -413,18 +1002,28 @@ async function claimUsername() {
 
 async function loadProgress() {
   const key = byId("recovery-key").value.trim();
+
   if (!key) {
-    display("claim-message", "Paste the recovery key you received when claiming a username.");
+    display(
+      "claim-message",
+      "Paste the recovery key you received when claiming a username."
+    );
     byId("recovery-key").focus();
     return;
   }
+
   byId("load-progress").disabled = true;
   byId("claim-username").disabled = true;
+
   display("claim-message", "Verifying recovery key…");
+
   try {
     const data = await verifyPlayerKey(key);
+
     display("claim-message", "Signed in as @" + data.username + ".");
+
     await showStart();
+
     if (saved) await openFlight("continue");
   } catch (error) {
     display("claim-message", error.message);
@@ -435,25 +1034,36 @@ async function loadProgress() {
 }
 
 function showRecoveryKey(username, key) {
-  display("recovery-welcome", "Welcome, @" + username + ". Your pilot profile is ready.");
+  display(
+    "recovery-welcome",
+    "Welcome, @" + username + ". Your pilot profile is ready."
+  );
+
   display("recovery-key-value", key);
   display("copy-key-status", "");
+
   const dialog = byId("recovery-key-dialog");
-  if (!dialog.open) dialog.showModal();
+
+  if (dialog && !dialog.open) dialog.showModal();
 }
 
 async function copyRecoveryKey() {
   const key = byId("recovery-key-value").textContent;
+
   try {
     await navigator.clipboard.writeText(key);
     display("copy-key-status", "Copied");
   } catch {
-    display("copy-key-status", "Select the key and copy it manually.");
+    display(
+      "copy-key-status",
+      "Select the key and copy it manually."
+    );
   }
 }
 
 async function startOver() {
   if (!window.confirm("Delete the saved flight and start over?")) return;
+
   try {
     if (saved?.source === "server" && saved.flight?.id) {
       await deleteFlight(saved.flight.id);
@@ -462,26 +1072,48 @@ async function startOver() {
     display("message", error.message);
     return;
   }
+
   localStorage.removeItem(recentKey);
   localStorage.removeItem(localKey);
+
   saved = null;
+
   await showStart();
 }
 
 function signOut() {
-  if (!window.confirm("Sign out? You need the recovery key to load this pilot again.")) return;
+  if (
+    !window.confirm(
+      "Sign out? You need the recovery key to load this pilot again."
+    )
+  ) {
+    return;
+  }
+
   clearAccount();
+
   localStorage.removeItem(recentKey);
   localStorage.removeItem(localKey);
+
   saved = null;
+
   showStart();
 }
 
+// --------------------------------------------------
+// EVENT HANDLERS
+// --------------------------------------------------
+
 byId("play").onclick = showStart;
+
 byId("back").onclick = () => {
-  if (!byId("claim").hidden) showStart();
-  else showScreen("home");
+  if (!byId("claim").hidden) {
+    showStart();
+  } else {
+    showScreen("home");
+  }
 };
+
 byId("new").onclick = () => openFlight("new");
 byId("continue").onclick = () => openFlight("continue");
 byId("start-over").onclick = startOver;
@@ -489,19 +1121,24 @@ byId("open-claim").onclick = showClaim;
 byId("sign-out").onclick = signOut;
 byId("claim-username").onclick = claimUsername;
 byId("load-progress").onclick = loadProgress;
+
 byId("username").addEventListener("input", () => {
   clearTimeout(usernameCheckTimer);
   usernameCheckTimer = setTimeout(checkUsernameAvailability, 350);
 });
+
 byId("recovery-key").addEventListener("keydown", event => {
   if (event.key === "Enter") {
     event.preventDefault();
     loadProgress();
   }
 });
+
 byId("copy-recovery-key").onclick = copyRecoveryKey;
+
 byId("recovery-continue").onclick = () => {
   byId("recovery-key-dialog").close();
+
   if (pendingNewFlight) {
     pendingNewFlight = false;
     openFlight("new");
@@ -509,43 +1146,120 @@ byId("recovery-continue").onclick = () => {
     showStart();
   }
 };
+
 byId("pause").onclick = () => byId("menu").showModal();
 byId("resume").onclick = () => byId("menu").close();
+
 byId("main-menu").onclick = () => {
   byId("menu").close();
   showScreen("home");
 };
+
 byId("view-jobs").onclick = () => {
-  if (typeof openFlightDialog === "function") openFlightDialog();
-  else openService("Jobs");
+  if (typeof openFlightDialog === "function") {
+    openFlightDialog();
+  } else {
+    openService("Jobs");
+  }
 };
+
 byId("refuel").onclick = refuel;
 byId("service").onclick = service;
 byId("view-stats").onclick = showAircraftStats;
 byId("open-inventory").onclick = showInventory;
+
+// Fuel trading controls.
+// These are optional so the rest of the app still loads if the
+// trading dialog has not yet been added to index.html.
+
+byId("trade-buy")?.addEventListener("click", () => {
+  setTradeType("buy");
+});
+
+byId("trade-sell")?.addEventListener("click", () => {
+  setTradeType("sell");
+});
+
+byId("fuel-quantity")?.addEventListener("input", updateTradePreview);
+
+byId("quantity-minus")?.addEventListener("click", () => {
+  const input = byId("fuel-quantity");
+  if (!input) return;
+
+  input.value = Math.max(1, Number(input.value || 1) - 1);
+
+  updateTradePreview();
+});
+
+byId("quantity-plus")?.addEventListener("click", () => {
+  const input = byId("fuel-quantity");
+  if (!input) return;
+
+  input.value = Number(input.value || 0) + 1;
+
+  updateTradePreview();
+});
+
+byId("confirm-trade")?.addEventListener("click", confirmTrade);
+
+// Add a button with id="open-fuel-trade" in index.html
+// if you want a separate button to open the trading dialog.
+
+byId("open-fuel-trade")?.addEventListener("click", openFuelTrade);
+
+// Result dialog buttons.
+
+byId("result-new-game")?.addEventListener("click", () => {
+  const result = byId("game-result");
+  if (result?.open) result.close();
+
+  openFlight("new");
+});
+
+byId("result-main-menu")?.addEventListener("click", () => {
+  const result = byId("game-result");
+  if (result?.open) result.close();
+
+  showScreen("home");
+});
+
 for (const button of document.querySelectorAll("[data-close]")) {
-  button.onclick = () => byId(button.dataset.close)?.close();
+  button.onclick = () => {
+    byId(button.dataset.close)?.close();
+  };
 }
+
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && !byId("game").hidden && !byId("pause").disabled &&
-      !document.querySelector("dialog[open]")) {
+  if (
+    event.key === "Escape" &&
+    !byId("game").hidden &&
+    !byId("pause").disabled &&
+    !document.querySelector("dialog[open]")
+  ) {
     event.preventDefault();
     byId("menu").showModal();
   }
 });
 
-renderEvents();
+// --------------------------------------------------
+// BACKEND HEALTH CHECK
+// --------------------------------------------------
 
-// Health check only - no UI pollution
 async function checkHealth() {
   try {
     const res = await fetch("/api/health");
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
     const data = await res.json();
+
     console.log("Backend:", data.status);
   } catch (err) {
     console.warn("Backend offline:", err.message);
   }
 }
 
+renderEvents();
 checkHealth();

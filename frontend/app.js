@@ -203,6 +203,7 @@ function updatePanel(flight) {
     if (delivery.deadline_game_time != null) deliveryText += remaining < 0 ? " · Overdue" : " · " + remaining + " min remaining";
   }
   display("active-delivery", deliveryText);
+  document.dispatchEvent(new CustomEvent("game-state", { detail: flight }));
 }
 
 function showInfo(title, text) {

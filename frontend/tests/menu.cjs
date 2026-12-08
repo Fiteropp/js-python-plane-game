@@ -6,7 +6,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 (async () => {
   const root = path.resolve(__dirname, "..");
-  const files = new Set(["index.html", "styles.css", "world.svg", "app.js", "game-data.js", "routes.js"]);
+  const files = new Set(["index.html", "styles.css", "world.svg", "app.js", "game-data.js", "routes.js", "history.js"]);
   const server = http.createServer(async (req, res) => {
     const name = req.url === "/" ? "index.html" : req.url.slice(1);
     if (!files.has(name)) return res.writeHead(404).end();
@@ -110,7 +110,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await page.getByText(/Failed to fetch/).waitFor();
     assert.equal(await page.locator("#fuel-value").innerText(), "64 / 200 L");
     await click("fly");
-    await page.getByText("Arrived at EETN", { exact: true }).waitFor();
+    await page.waitForFunction(() => document.getElementById("current-airport-name").textContent === "Tallinn");
     assert.equal(await page.locator("#fuel-value").innerText(), "35 / 200 L");
     assert.equal(await page.locator("#current-airport-name").innerText(), "Tallinn");
     const savedFlight = await page.evaluate(() => JSON.parse(localStorage.getItem("plane-survival.recent-flight")).flight);

@@ -751,6 +751,10 @@ small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12
 .meter-green span { background: var(--green-fill); }
 .fuel-card:has(#active-delivery) { overflow-y: auto; }
 #active-delivery { overflow-wrap: anywhere; }
+#recent-actions { min-height: 0; overflow-y: auto; flex: 1; }
+#recent-actions li { height: auto; padding: 4px 0; overflow-wrap: anywhere; }
+#history-entries { padding-left: 20px; overflow-wrap: anywhere; }
+#history-entries li { margin-bottom: 12px; }
 .event-list { display: flex; flex-direction: column; }
 .event-list li {
   display: flex;

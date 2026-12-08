@@ -219,7 +219,8 @@
       <div class="hud" aria-label="Flight status">
         <article class="hud-card event-card">
           <h2>Event Log</h2>
-          <ul id="event-log" class="event-list" aria-live="polite"></ul>
+          <ul id="recent-actions" class="event-list" aria-live="polite"></ul>
+          <p id="recent-status" role="status"></p><button id="retry-recent" class="link-button" hidden>Retry history</button><button id="open-log" class="link-button">Open log</button>
         </article>
         <article class="hud-card fuel-card">
           <h2>Fuel</h2>
@@ -276,6 +277,8 @@
       </dialog>
     </section>
   </main>
+  <dialog id="game-result" class="overlay info-overlay" aria-labelledby="result-title"><div class="overlay-header"><h2 id="result-title"></h2></div><div class="overlay-body"><button id="result-log" class="btn">Open log</button><form method="dialog"><button class="btn">Back to game</button></form></div></dialog>
+  <dialog id="history" class="overlay info-overlay" aria-labelledby="history-title"><div class="overlay-header"><h2 id="history-title">Game history</h2></div><div class="overlay-body"><ol id="history-entries"></ol><p id="history-status" role="status"></p><button id="history-more" class="btn" hidden>Load more</button><button id="history-retry" class="btn" hidden>Retry</button><form method="dialog"><button class="btn">Back</button></form></div></dialog>
 
   <script src="./vendor/leaflet/leaflet.js"></script>
   <script src="./vendor/leaflet-markercluster/leaflet.markercluster.js"></script>
@@ -283,6 +286,7 @@
   <script src="./app.js"></script>
   <script src="./map.js"></script>
   <script src="./routes.js"></script>
+  <script src="./history.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
       let hadController = Boolean(navigator.serviceWorker.controller);

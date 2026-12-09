@@ -32,6 +32,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   outline: 3px solid #175dab;
   outline-offset: 2px;
 }
+
 .blue {
   height: 40px;
   padding: 0 18px;
@@ -344,7 +345,6 @@ small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12
 }
 .recovery-warning svg { flex: 0 0 18px; width: 18px; height: 18px; margin-top: 1px; }
 .recovery-continue { width: 100%; margin-top: 12px; }
-
 /* ---------- Game screen ---------- */
 #game {
   height: 100svh;
@@ -792,7 +792,6 @@ small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12
   font-size: 13px;
 }
 .balance-row strong { font-size: 15px; color: var(--text-primary); }
-
 /* ---------- Overlays ---------- */
 dialog:not([open]) { display: none !important; }
 dialog.overlay {
@@ -888,9 +887,9 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
 }
 
 .trade-options {
-    display: flex;
-    gap: 12px;
-    margin: 20px 0;
+  display: flex;
+  gap: 12px;
+  margin: 20px 0;
 }
 
 .trade-options button {
@@ -957,6 +956,7 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
   width: 100%;
   margin-top: 8px;
 }
+
 
 #service-dialog { width: min(354px, calc(100vw - 32px)); }
 .service-overlay .overlay-header { justify-content: center; padding: 6px 16px; position: relative; }
@@ -1056,46 +1056,45 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
 }
 
 
+
 .result-overlay {
-    width: min(500px, 95vw);
-    padding: 25px;
-    text-align: center;
+  width: min(500px, 95vw);
+  padding: 25px;
+  text-align: center;
 }
 
 #result-banner {
-    padding: 25px;
-    border-radius: 12px;
-    background: rgba(40, 180, 100, 0.15);
+  padding: 25px;
+  border-radius: 12px;
+  background: rgba(40, 180, 100, 0.15);
 }
 
 #result-banner h1 {
-    color: #49d68a;
-    font-size: 2rem;
+  color: #49d68a;
+  font-size: 2rem;
 }
 
 #result-banner.defeat {
-    background: rgba(220, 60, 60, 0.15);
+  background: rgba(220, 60, 60, 0.15);
 }
 
 #result-banner.defeat h1 {
-    color: #ff6666;
+  color: #ff6666;
 }
 
 .result-statistics {
-    margin: 20px 0;
-    padding: 15px;
-    text-align: left;
-    border-radius: 10px;
-    background: rgba(255,255,255,0.05);
+  margin: 20px 0;
+  padding: 15px;
+  text-align: left;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.05);
 }
 
 .result-statistics p {
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
 }
-
-
 /* ---------- Leaflet ---------- */
 .leaflet-container {
   font-family: Inter, "Segoe UI", Arial, sans-serif;
@@ -1234,4 +1233,67 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
   .claim-heading { font-size: 28px; }
   .horizontal { flex-wrap: wrap; }
   #continue { flex-basis: auto; width: 100%; }
+}
+
+/* ---------- Settings ---------- */
+#settings {
+  width: min(560px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 92px 0 48px;
+}
+
+.settings-panel {
+  width: 100%;
+}
+
+.settings-panel h2 {
+  margin: 0 0 8px;
+  color: var(--text-primary);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.settings-description {
+  margin-bottom: 24px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+  background: #fff;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+}
+
+.settings-card label {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#language-select {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+}
+
+#settings-back {
+  width: 120px;
+  margin-top: 20px;
+}
+
+@media (max-width: 700px) {
+  #settings {
+    padding-top: 48px;
+  }
 }

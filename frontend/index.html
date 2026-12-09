@@ -219,8 +219,7 @@
       <div class="hud" aria-label="Flight status">
         <article class="hud-card event-card">
           <h2>Event Log</h2>
-          <ul id="recent-actions" class="event-list" aria-live="polite"></ul>
-          <p id="recent-status" role="status"></p><button id="retry-recent" class="link-button" hidden>Retry history</button><button id="open-log" class="link-button">Open log</button>
+          <ul id="event-log" class="event-list" aria-live="polite"></ul>
         </article>
         <article class="hud-card fuel-card">
           <h2>Fuel</h2>
@@ -313,6 +312,10 @@
         </p>
 
     </div>
+
+    <button id="result-log">
+        Open Log
+    </button>
 
     <button id="result-new-game">
         New Game

@@ -6,7 +6,6 @@ let historyEntries = new Map();
 let historyCursor = 0;
 let historyBusy = false;
 let historyAttempt = 0;
-let recentAttempt = 0;
 
 function renderHistory(list, entries) {
   list.replaceChildren();
@@ -27,30 +26,6 @@ async function fetchHistory(gameId, after) {
     throw new Error("Invalid history response.");
   }
   return data;
-}
-
-async function loadRecent() {
-  const attempt = ++recentAttempt;
-  const gameId = historyGame;
-  let cursor = Math.max(0, (historyVersion || 1) - 2);
-  const entries = new Map();
-  display("recent-status", "Loading recent actions…");
-  byId("retry-recent").hidden = true;
-  try {
-    do {
-      const data = await fetchHistory(gameId, cursor);
-      if (attempt !== recentAttempt) return;
-      for (const entry of data.receipts) entries.set(entry.state_version, entry);
-      cursor = data.next_after_version;
-    } while (cursor !== null);
-    const latest = [...entries.values()].sort((a, b) => a.state_version - b.state_version).slice(-2);
-    renderHistory(byId("recent-actions"), latest);
-    display("recent-status", latest.length ? "" : "No confirmed actions yet.");
-  } catch (error) {
-    if (attempt !== recentAttempt) return;
-    display("recent-status", error.message);
-    byId("retry-recent").hidden = false;
-  }
 }
 
 async function loadHistory() {
@@ -78,7 +53,9 @@ async function loadHistory() {
 }
 
 function openHistory() {
-  byId("history").showModal();
+  const dialog = byId("history");
+  if (!dialog) return;
+  if (!dialog.open) dialog.showModal();
   if (!historyEntries.size && historyCursor !== null) loadHistory();
 }
 
@@ -89,12 +66,10 @@ document.addEventListener("game-state", event => {
     historyBusy = false;
     historyEntries.clear();
     historyCursor = 0;
-    byId("history-entries").replaceChildren();
-    byId("recent-actions").replaceChildren();
+    byId("history-entries")?.replaceChildren();
     historyGame = flight.id;
     historyVersion = flight.state_version;
-    loadRecent();
-    if (byId("history").open) loadHistory();
+    if (byId("history")?.open) loadHistory();
   }
   if (["won", "lost"].includes(flight.status)) {
     display("result-title", flight.status === "won" ? "Game won" : "Game over");
@@ -102,8 +77,6 @@ document.addEventListener("game-state", event => {
   } else if (byId("game-result").open) byId("game-result").close();
 });
 
-byId("open-log").onclick = openHistory;
-byId("result-log").onclick = openHistory;
-byId("history-more").onclick = loadHistory;
-byId("history-retry").onclick = loadHistory;
-byId("retry-recent").onclick = loadRecent;
+byId("result-log")?.addEventListener("click", openHistory);
+byId("history-more")?.addEventListener("click", loadHistory);
+byId("history-retry")?.addEventListener("click", loadHistory);

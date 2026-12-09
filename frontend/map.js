@@ -17,6 +17,8 @@ const MapApp = (function() {
   let nearbyOnly = true;
   let airportIconCache = null;
   let controlsBound = false;
+  let viewportFiltered = false;
+  let markerRefreshTimer = null;
 
   const ACCENT_BLUE = "#3688eb";
   const MARKER_STROKE = "#deddda";
@@ -237,7 +239,11 @@ const MapApp = (function() {
       opacity: 0
     }).addTo(map);
 
-    map.on("zoomend", renderArcs);
+    map.on("moveend", () => {
+      if (!initialized) return;
+      renderArcs();
+      refreshMarkersForViewport();
+    });
     window.addEventListener("resize", () => {
       if (map) map.invalidateSize();
     });
@@ -360,6 +366,9 @@ const MapApp = (function() {
   function closestAirports(origin, count) {
     return allAirports
       .filter(airport => airport.ident !== origin.ident && airport.active)
+      .filter(airport => !nearbyOnly || isWithinRadius(
+        origin.latitude_deg, origin.longitude_deg,
+        airport.latitude_deg, airport.longitude_deg, NEARBY_RADIUS_KM))
       .map(airport => ({
         airport,
         km: cachedDistance(origin.latitude_deg, origin.longitude_deg, airport.latitude_deg, airport.longitude_deg)
@@ -485,11 +494,21 @@ const MapApp = (function() {
 
     const markers = [];
     const origin = planePosition;
+    // At close zoom levels clustering is disabled, so trim the marker layer to
+    // the visible viewport. Off-screen airports cannot be clicked anyway and
+    // keeping hundreds of SVG markers in the DOM makes panning stutter.
+    const viewport = map && map.getZoom() >= ARC_MIN_ZOOM
+      ? map.getBounds().pad(0.15)
+      : null;
+    viewportFiltered = Boolean(viewport);
 
     for (const airport of allAirports) {
       if (airport.ident === currentAirportIdent) continue;
       if (nearbyOnly && origin &&
           !isWithinRadius(origin[0], origin[1], airport.latitude_deg, airport.longitude_deg, NEARBY_RADIUS_KM)) {
+        continue;
+      }
+      if (viewport && !viewport.contains([airport.latitude_deg, airport.longitude_deg])) {
         continue;
       }
 
@@ -514,6 +533,17 @@ const MapApp = (function() {
     }
 
     markersCluster.addLayers(markers);
+  }
+
+  function refreshMarkersForViewport() {
+    if (!initialized || !map) return;
+    const shouldFilter = map.getZoom() >= ARC_MIN_ZOOM;
+    if (!shouldFilter && !viewportFiltered) return;
+    if (markerRefreshTimer !== null) clearTimeout(markerRefreshTimer);
+    markerRefreshTimer = setTimeout(() => {
+      markerRefreshTimer = null;
+      renderAirportMarkers();
+    }, 80);
   }
 
   function resetView() {
@@ -553,6 +583,10 @@ const MapApp = (function() {
     nearbyOnly = Boolean(value);
     saveNearbyPreference(nearbyOnly);
     syncNearbyControl();
+    if (markerRefreshTimer !== null) {
+      clearTimeout(markerRefreshTimer);
+      markerRefreshTimer = null;
+    }
     if (initialized) {
       renderAirportMarkers();
       map?.closePopup();

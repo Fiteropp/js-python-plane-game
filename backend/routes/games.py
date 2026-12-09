@@ -1,3 +1,4 @@
+import json
 import re
 import uuid
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR, ROUND_HALF_UP
@@ -153,6 +154,99 @@ def _session_state(cursor, game_id):
             for row in airport_access
         ],
     }
+
+
+def _round_history_number(value):
+    try:
+        return round(float(value), 2)
+    except (TypeError, ValueError):
+        return None
+
+
+def _history_receipt(row):
+    payload = row["response_payload"]
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except ValueError:
+            return None
+    if not isinstance(payload, dict):
+        return None
+
+    command_type = row["command_type"]
+    if command_type == "create_game":
+        # Creation stores the session state directly rather than the usual
+        # {"state": ..., "result": ...} action response envelope.
+        state = payload
+        result = {}
+    else:
+        state = payload.get("state") or {}
+        result = payload.get("result") or {}
+
+    version = state.get("state_version")
+    game_time = state.get("game_time")
+    if type(version) is not int or type(game_time) is not int:
+        return None
+
+    changes = {}
+    events = []
+    if command_type == "create_game":
+        changes["location"] = state.get("location_ident")
+        events.append({"type": "game_created"})
+    elif command_type == "fly":
+        fuel = _round_history_number(result.get("fuel_required"))
+        wear = _round_history_number(result.get("condition_loss"))
+        if fuel is not None:
+            changes["fuel"] = -fuel
+        if wear is not None:
+            changes["condition_pct"] = -wear
+        destination = result.get("destination_ident")
+        if result.get("origin_ident"):
+            changes["location"] = destination or state.get("location_ident")
+        if destination:
+            events.append({"type": "arrived", "airport": destination})
+        if result.get("would_destroy"):
+            events.append({"type": "aircraft_destroyed"})
+    elif command_type in ("refuel", "trade_fuel"):
+        direction = result.get("direction", "buy")
+        quantity = _round_history_number(result.get("quantity"))
+        total = _round_history_number(result.get("total_price"))
+        if quantity is not None:
+            changes["fuel"] = quantity if direction == "buy" else -quantity
+        if total is not None:
+            changes["money"] = -total if direction == "buy" else total
+        events.append({
+            "type": "refueled" if direction == "buy" else "fuel_sold",
+            "litres": quantity,
+        })
+    elif command_type in ("service", "repair"):
+        points = _round_history_number(result.get("points"))
+        cost = _round_history_number(result.get("cost"))
+        if points is not None:
+            changes["condition_pct"] = points
+        if cost is not None:
+            changes["money"] = -cost
+        events.append({
+            "type": "serviced",
+            "condition_after": _round_history_number(result.get("condition_after")),
+        })
+    elif command_type == "wait":
+        minutes = result.get("minutes")
+        if minutes is not None:
+            changes["game_time"] = minutes
+        events.append({"type": "waited", "minutes": minutes})
+
+    return {
+        "command_id": row["command_id"],
+        "state_version": version,
+        "type": command_type,
+        "game_time": game_time,
+        "changes": {key: value for key, value in changes.items() if value is not None},
+        "events": [event for event in events if all(value is not None for value in event.values())],
+    }
+
+
+HISTORY_PAGE_SIZE = 100
 
 
 def _ensure_session_catalog(cursor):
@@ -755,6 +849,51 @@ def get_visits(game_id):
     except pymysql.MySQLError:
         current_app.logger.exception("Failed to retrieve airport visits")
         return jsonify({"error": "Airport history is unavailable.", "code": "STORAGE_UNAVAILABLE"}), 503
+
+
+@games_bp.get("/games/<game_id>/history")
+def get_history(game_id):
+    try:
+        canonical_id = _canonical_game_id(game_id)
+    except ActionError as error:
+        return jsonify({"error": str(error), "code": error.code}), error.status
+
+    after_raw = request.args.get("after_version", "0")
+    if not re.fullmatch(r"[0-9]{1,18}", after_raw):
+        return jsonify({"error": "after_version must be a non-negative integer."}), 400
+    after_version = int(after_raw)
+
+    try:
+        with get_db().cursor() as cursor:
+            _authorize_game(cursor, canonical_id)
+            cursor.execute(
+                """
+                SELECT command_id, command_type, response_payload
+                FROM action_log
+                WHERE game_id = %s
+                ORDER BY id ASC
+                """,
+                (canonical_id,),
+            )
+            rows = cursor.fetchall()
+    except ActionError as error:
+        return jsonify({"error": str(error), "code": error.code}), error.status
+    except pymysql.MySQLError:
+        current_app.logger.exception("Failed to read history for game %s", canonical_id)
+        return jsonify({"error": "Game history is unavailable.", "code": "STORAGE_UNAVAILABLE"}), 503
+
+    receipts = []
+    for row in rows:
+        receipt = _history_receipt(row)
+        if receipt is None or receipt["state_version"] <= after_version:
+            continue
+        receipts.append(receipt)
+        if len(receipts) > HISTORY_PAGE_SIZE:
+            break
+
+    page = receipts[:HISTORY_PAGE_SIZE]
+    next_after_version = page[-1]["state_version"] if len(receipts) > HISTORY_PAGE_SIZE else None
+    return jsonify({"receipts": page, "next_after_version": next_after_version})
 
 
 @games_bp.post("/games/<game_id>/commands")

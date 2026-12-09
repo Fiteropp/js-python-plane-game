@@ -1189,6 +1189,7 @@ async function openFlight(action) {
   }
 
   pending = true;
+  const epoch = sessionEpoch;
 
   for (const id of ["new", "continue", "back"]) {
     const button = byId(id);
@@ -1204,6 +1205,10 @@ async function openFlight(action) {
       saved = await resumeFlight();
     }
 
+    // A sign-out, sign-in or newer request happened while this one was in
+    // flight; its result must not replace the current flight.
+    if (!sessionCurrent(epoch)) return;
+
     events = [];
 
     updatePanel(saved.flight);
@@ -1212,6 +1217,8 @@ async function openFlight(action) {
     addEvent(action === "new" ? "Flight started" : "Flight resumed");
 
     if (window.MapApp) await MapApp.show(saved.flight);
+
+    if (!sessionCurrent(epoch)) return;
 
     if (typeof loadRoutes === "function") {
       await loadRoutes();
@@ -1224,6 +1231,7 @@ async function openFlight(action) {
       showGameResult(saved.flight);
     }
   } catch (error) {
+    if (!sessionCurrent(epoch) || error.message === "SESSION_CHANGED") return;
     display("message", error.message);
     showScreen("start");
   } finally {
@@ -1235,7 +1243,7 @@ async function openFlight(action) {
 
     if (back) back.disabled = false;
     if (newButton) newButton.disabled = false;
-    if (continueButton) continueButton.disabled = !saved;
+    if (continueButton) continueButton.disabled = !saved || !sessionCurrent(epoch);
   }
 }
 
@@ -1335,7 +1343,10 @@ async function loadProgress() {
   display("claim-message", "Verifying recovery key…");
 
   try {
-    const data = await verifyPlayerKey(key);
+    const epoch = sessionEpoch;
+    const data = await verifyPlayerKey(key, byId("username").value.trim());
+
+    if (!sessionCurrent(epoch)) return;
 
     display("claim-message", "Signed in as @" + data.username + ".");
 
@@ -1390,11 +1401,7 @@ async function startOver() {
     return;
   }
 
-  localStorage.removeItem(recentKey);
-  localStorage.removeItem(localKey);
-
-  saved = null;
-
+  resetSession("start");
   await showStart();
 }
 
@@ -1408,12 +1415,7 @@ function signOut() {
   }
 
   clearAccount();
-
-  localStorage.removeItem(recentKey);
-  localStorage.removeItem(localKey);
-
-  saved = null;
-
+  resetSession("home");
   showStart();
 }
 

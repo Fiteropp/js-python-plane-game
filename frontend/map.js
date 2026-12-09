@@ -879,6 +879,19 @@ const MapApp = (function() {
     }
   }
 
+  function resetFlight() {
+    currentFlight = null;
+    if (initialized) {
+      for (const layers of deliveryObjectives.values()) {
+        layers.marker.remove();
+        layers.line?.remove();
+      }
+      deliveryObjectives.clear();
+      renderAirportMarkers();
+      renderArcs();
+    }
+  }
+
   function showDeliveryDestination(ident) {
     const marker = deliveryObjectives.get(ident)?.marker;
     if (!map || !marker) return;
@@ -974,6 +987,7 @@ const MapApp = (function() {
   return {
     show,
     setFlight,
+    resetFlight,
     previewRoute,
     clearRoute,
     resetView,

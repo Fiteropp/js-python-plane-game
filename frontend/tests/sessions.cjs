@@ -137,6 +137,44 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
       await page.locator("#new").click();
       await page.getByText("Request failed (HTTP 404).").waitFor();
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("plane-survival.recent-flight")).flight), cached);
+
+      // The game list is scoped to the signed-in pilot and account mismatches
+      // are rejected, never silently treated as another pilot.
+      const listed = [];
+      await page.route("**/api/v1/games?*", route => {
+        listed.push(new URL(route.request().url()).searchParams.get("username"));
+        return route.fulfill({ json: [] });
+      });
+      await page.evaluate(() => resumeFlight({ silent: true }));
+      assert.deepEqual(listed, ["Pilot"]);
+      await page.route("**/api/account/verify_key", route => {
+        assert.equal(route.request().postDataJSON().username, "Someone");
+        return route.fulfill({ json: { username: "Pilot", status: "verified" } });
+      });
+      await assert.rejects(
+        page.evaluate(() => verifyPlayerKey("test-key", "Someone")),
+        /belongs to @Pilot, not @Someone/
+      );
+      assert.equal(await page.evaluate(() => readAccount().username), "Pilot");
+
+      // The last-played game wins over updated_at ordering from the server.
+      await page.evaluate(() => {
+        localStorage.setItem("plane-survival.current-game.v1:Pilot", "played-game");
+      });
+      await page.route("**/api/v1/games?*", route => route.fulfill({ json: [
+        { id: "background-touched", status: "active" },
+        { id: "played-game", status: "active" }
+      ] }));
+      await page.route("**/api/v1/games/played-game", route =>
+        route.fulfill({ json: { ...flight, id: "played-game" } }));
+      assert.equal(await page.evaluate(() => resumeFlight().then(result => result.flight.id)), "played-game");
+
+      // Signing out returns to the home screen and forgets the session.
+      await page.evaluate(() => {
+        window.confirm = () => true;
+        signOut();
+      });
+      assert.equal(await page.evaluate(() => readAccount()), null);
     }
     assert.deepEqual(errors, []);
     console.log( "Integration checks passed." );

@@ -7,6 +7,27 @@ let loadingRoutes = 0;
 let requestedDestination = null;
 let departing = false;
 
+// Forget everything tied to the previous pilot/game so a re-login cannot reuse
+// a pending command or route selection from another flight.
+function resetFlightPlanning() {
+  destinations = [];
+  routeVersion = undefined;
+  pendingFlyCommand = null;
+  loadingRoutes++;
+  requestedDestination = null;
+  departing = false;
+  const select = byId("destination");
+  if (select) {
+    select.replaceChildren(new Option("Select destination", ""));
+    select.disabled = true;
+  }
+  const fly = byId("fly");
+  if (fly) fly.disabled = true;
+  const details = byId("route-details");
+  if (details) details.textContent = "";
+  window.MapApp?.clearRoute?.();
+}
+
 async function airportCatalog() {
   if (window.MapApp?.getAirports().length) return MapApp.getAirports();
   const response = await fetch("/api/v1/airports");

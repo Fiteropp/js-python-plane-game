@@ -6,7 +6,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 (async () => {
   const root = path.resolve(__dirname, "..");
-  const files = new Set(["index.html", "styles.css", "world.svg", "app.js", "game-data.js", "routes.js", "airport-jobs.js", "history.js"]);
+  const files = new Set(["index.html", "styles.css", "world.svg", "app.js", "game-data.js", "routes.js", "airport-jobs.js",
+    "history.js", "leaderboard.js"]);
   const server = http.createServer(async (req, res) => {
     const name = req.url === "/" ? "index.html" : req.url.slice(1);
     if (!files.has(name)) return res.writeHead(404).end();
@@ -66,7 +67,56 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
       return route.fulfill({ json: { state_version: currentFlight.state_version, routes } });
     });
 
+    const unsafe = "<img src=x onerror=alert(1)>";
+    const own = { rank: 6, display_name: "TestPilot", money: 100, reputation: 20,
+      completed_deliveries: 1, is_current_player: true };
+    const first = { ...own, rank: 1, display_name: unsafe, is_current_player: false };
+    let moneyReads = 0;
+    let slow;
+    await page.route("**/api/leaderboard?*", async route => {
+      assert.equal(route.request().headers().authorization, "Bearer test-recovery-key");
+      const { searchParams } = new URL(route.request().url());
+      const sort = searchParams.get("sort");
+      const offset = Number(searchParams.get("offset"));
+      if (sort === "money" && ++moneyReads === 1) return route.fulfill({ status: 503, json: { error: "Try again." } });
+      if (sort === "reputation") { slow = route; return; }
+      const result = sort === "deliveries" ? { entries: [], current_player: null, next_offset: null }
+        : offset ? { entries: [own], current_player: own, next_offset: null }
+          : { entries: [first], current_player: own, next_offset: 5 };
+      return route.fulfill({ json: result });
+    });
     await page.goto("http://127.0.0.1:" + server.address().port);
+    await click("open-leaderboard");
+    const leaderboard = page.locator("#leaderboard");
+    await leaderboard.getByText(/Failed to load leaderboard/).waitFor();
+    await click("leaderboard-retry");
+    await leaderboard.getByText(unsafe, { exact: true }).waitFor();
+    assert.equal(await leaderboard.locator("img").count(), 0);
+    assert(await leaderboard.getByText("Your position").isVisible());
+    assert.equal(await leaderboard.locator("#leaderboard-own .leaderboard-current").count(), 1);
+    await click("leaderboard-next");
+    await leaderboard.locator("#leaderboard-entries .leaderboard-current").waitFor();
+    assert(await leaderboard.getByText("Your position").isHidden());
+    await click("leaderboard-prev");
+    await leaderboard.getByText(unsafe, { exact: true }).waitFor();
+    const slowRequest = page.waitForRequest(request => request.url().includes("sort=reputation"));
+    await leaderboard.getByRole("button", { name: "Reputation" }).click();
+    await slowRequest;
+    await leaderboard.getByText("Loading leaderboard…").waitFor();
+    await leaderboard.getByRole("button", { name: "Deliveries" }).click();
+    await leaderboard.getByText("No leaderboard entries yet.").waitFor();
+    await slow.fulfill({ json: { entries: [{ ...first, display_name: "Stale ranking" }],
+      current_player: null, next_offset: null } }).catch(() => {});
+    assert(await leaderboard.getByText("No leaderboard entries yet.").isVisible());
+    assert.equal(await leaderboard.getByText("Stale ranking").count(), 0);
+    await page.keyboard.press("Escape");
+    await leaderboard.waitFor({ state: "hidden" });
+    assert(await page.locator("#play").isVisible());
+    await page.reload();
+    await click("open-leaderboard");
+    await leaderboard.getByText(unsafe, { exact: true }).waitFor();
+    await leaderboard.getByRole("button", { name: "Close Leaderboards" }).click();
+    await leaderboard.waitFor({ state: "hidden" });
     await click("play");
     assert(await page.locator("#continue").isDisabled());
     await click("new");

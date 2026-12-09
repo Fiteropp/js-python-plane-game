@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from threading import Barrier
+from unittest.mock import patch
 
 import pymysql
 
@@ -10,6 +11,13 @@ from tests.test_actions import GameTestCase
 
 
 class DeliveryOfferTests(GameTestCase):
+    def setUp(self):
+        # Settlement fixtures need a predictable destination across offer refreshes.
+        shuffle = patch("services.deliveries.shuffle", side_effect=lambda airports: None)
+        shuffle.start()
+        self.addCleanup(shuffle.stop)
+        super().setUp()
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -73,7 +81,11 @@ class DeliveryOfferTests(GameTestCase):
             WHERE d.id = %s
         """, (first["id"],))
         self.sql("UPDATE game SET reputation = 95 WHERE id = %s", (self.game_id,))
+        self.sql("""
+            UPDATE player_account p JOIN game g ON g.user_id = p.id SET p.is_local = 0 WHERE g.id = %s
+        """, (self.game_id,))
         before = self.state()
+        self.assertEqual(self.client.get("/api/leaderboard?sort=deliveries").json["current_player"]["completed_deliveries"], 0)
         self.sql("UPDATE plane SET cargo_capacity = %s WHERE game_id = %s",
                  (before["cargo"]["occupied_slots"], self.game_id))
         self.assertEqual(self.state()["active_deliveries"], before["active_deliveries"])
@@ -97,6 +109,9 @@ class DeliveryOfferTests(GameTestCase):
         paid = round(first["reward_money"] + second["reward_money"], 2)
         self.assertEqual(state["money"], round(before["money"] + paid, 2))
         self.assertEqual(state["cumulative_income"], paid)
+        ranked = self.client.get("/api/leaderboard?sort=deliveries").json["current_player"]
+        self.assertEqual((ranked["completed_deliveries"], ranked["money"], ranked["reputation"]),
+                         (2, state["money"], state["reputation"]))
         self.assertEqual(state["reputation"], 100)
         self.assertEqual(sum(event["reputation_delta"] for event in events), 5)
         self.assertEqual(self.state(), state)

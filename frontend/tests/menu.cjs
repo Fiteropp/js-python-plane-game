@@ -131,7 +131,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await click("view-stats");
     await click("open-aircraft-upgrades");
     await page.locator("#upgrade-restriction").filter({ hasText: "Not enough credits" }).waitFor();
-    assert.match(await page.locator("#upgrade-stats").innerText(), /200 → 250 L/);
+    assert.match(await page.locator("#upgrade-stats").innerText(), /200 → 250[\s\S]*L/);
     assert(await page.locator("#upgrade-review").isDisabled());
     await page.keyboard.press("Escape");
     assert(await page.locator("#aircraft-dialog").isVisible());

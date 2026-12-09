@@ -449,24 +449,43 @@
           <h2 id="upgrade-shop-title">Aircraft Upgrades</h2>
           <button type="button" class="jobs-close" data-close="aircraft-upgrade-shop" aria-label="Close Aircraft Upgrades">×</button>
         </header>
-        <div class="overlay-body upgrade-shop-body">
-          <div class="jobs-line"><strong id="upgrade-aircraft"></strong><strong id="upgrade-balance"></strong></div>
-          <p id="upgrade-slots"></p>
-          <p id="upgrade-status" role="status"></p>
-          <button type="button" id="upgrade-retry" class="btn" hidden>Retry</button>
-          <section id="upgrade-catalog" hidden>
-            <label for="upgrade-selection">Upgrade</label>
-            <select id="upgrade-selection"></select>
-            <p id="upgrade-description"></p>
-            <p id="upgrade-level"></p>
-            <ul id="upgrade-stats"></ul>
-            <p id="upgrade-restriction"></p>
-            <button type="button" class="btn btn-primary" id="upgrade-review">Review purchase</button>
-            <div id="upgrade-confirmation" hidden>
-              <p id="upgrade-purchase-summary"></p>
-              <button type="button" class="btn" id="upgrade-cancel">Cancel</button>
-              <button type="button" class="btn btn-primary" id="upgrade-confirm">Confirm purchase</button>
+        <div class="upgrade-shop-bar">
+          <div class="upgrade-shop-balance">
+            <span id="upgrade-aircraft"></span>
+            <strong id="upgrade-balance"></strong>
+          </div>
+          <span class="jobs-pill" id="upgrade-slots"></span>
+        </div>
+        <p id="upgrade-status" role="status"></p>
+        <button type="button" id="upgrade-retry" class="btn" hidden>Retry</button>
+        <div class="upgrade-shop-content" id="upgrade-catalog" hidden>
+          <section class="upgrade-detail" aria-label="Upgrade details">
+            <div class="upgrade-summary">
+              <span class="jobs-icon jobs-icon-large upgrade-icon" aria-hidden="true"></span>
+              <div class="upgrade-summary-text">
+                <h3 id="upgrade-name"></h3>
+                <p id="upgrade-level"></p>
+              </div>
             </div>
+            <p id="upgrade-description"></p>
+            <div class="upgrade-stats" id="upgrade-stats"></div>
+            <p id="upgrade-restriction" role="status"></p>
+            <div class="upgrade-actions">
+              <button type="button" class="btn btn-primary btn-block" id="upgrade-review">Review purchase</button>
+              <div class="upgrade-confirmation" id="upgrade-confirmation" hidden>
+                <p id="upgrade-purchase-summary"></p>
+                <div class="upgrade-confirmation-actions">
+                  <button type="button" class="btn" id="upgrade-cancel">Cancel</button>
+                  <button type="button" class="btn btn-primary" id="upgrade-confirm">Confirm purchase</button>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="upgrade-board" aria-labelledby="upgrade-list-title">
+            <div class="jobs-line">
+              <h3 id="upgrade-list-title">Available upgrades</h3>
+            </div>
+            <ul id="upgrade-selection" class="upgrade-list" aria-label="Available upgrades"></ul>
           </section>
         </div>
       </dialog>

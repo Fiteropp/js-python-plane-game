@@ -1402,14 +1402,139 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
 .airframe-stats strong { overflow: hidden; color: var(--text-primary); font-size: 17px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .aircraft-upgrades { padding: 16px 19px 11px; }
 .aircraft-upgrades ul { display: grid; gap: 6px; }
-#aircraft-upgrade-shop { width: min(520px, calc(100vw - 32px)); }
-.upgrade-shop-body, #upgrade-catalog { display: grid; gap: 10px; }
-#upgrade-catalog { margin-top: 6px; }
-#upgrade-catalog select { width: 100%; }
-#upgrade-stats { padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface); }
-#upgrade-confirmation { padding: 12px; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
-#upgrade-purchase-summary { white-space: pre-line; margin-bottom: 10px; }
-#upgrade-restriction:empty, #upgrade-status:empty { display: none; }
+#aircraft-upgrade-shop {
+  width: min(760px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+}
+.upgrade-shop-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--border-color);
+}
+.upgrade-shop-balance { display: grid; gap: 2px; min-width: 0; }
+.upgrade-shop-balance span { color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.upgrade-shop-balance strong { color: var(--text-primary); font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#upgrade-status {
+  margin: 0;
+  padding: 0 24px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+#upgrade-status:not(:empty) { padding-top: 14px; padding-bottom: 4px; }
+#upgrade-status:empty { display: none; }
+#upgrade-status:not(:empty) ~ #upgrade-catalog { padding-top: 12px; }
+#upgrade-retry { margin: 8px 24px 0; }
+#upgrade-retry[hidden] { display: none; }
+.upgrade-shop-content {
+  display: grid;
+  grid-template-columns: minmax(0, 332fr) minmax(0, 388fr);
+  gap: 20px;
+  padding: 20px 24px 24px;
+}
+.upgrade-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.upgrade-summary { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.upgrade-icon { width: 56px; height: 56px; background: #fff2e7; color: #a93600; font-size: 24px; }
+.upgrade-icon::before { display: none; }
+.upgrade-icon::after { content: "✦"; line-height: 1; }
+.upgrade-summary-text { min-width: 0; }
+.upgrade-summary-text h3 { font-size: 18px; font-weight: 700; line-height: 1.2; }
+.upgrade-summary-text p { margin-top: 3px; color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
+#upgrade-description { color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+#upgrade-description:empty { display: none; }
+.upgrade-stats { display: flex; flex-wrap: wrap; gap: 8px; }
+.upgrade-stats:empty { display: none; }
+.upgrade-stat {
+  display: grid;
+  gap: 1px;
+  min-width: 96px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #3584e414;
+  text-align: center;
+}
+.upgrade-stat-label { color: var(--text-secondary); font-size: 10px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.upgrade-stat-value { color: var(--accent-blue-dark); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.upgrade-stat-unit { color: var(--text-muted); font-size: 11px; }
+#upgrade-restriction {
+  display: none;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: #fff3d8;
+  color: #8a5a00;
+  font-size: 12px;
+  font-weight: 600;
+}
+#upgrade-restriction.is-restricted { display: block; }
+.upgrade-actions { display: grid; gap: 10px; margin-top: auto; }
+.upgrade-actions .btn-block { height: 40px; font-size: 15px; }
+.upgrade-confirmation {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+#upgrade-purchase-summary { white-space: pre-line; color: var(--text-primary); font-size: 12px; line-height: 1.5; }
+.upgrade-confirmation-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.upgrade-board { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.upgrade-board h3 { font-size: 15px; font-weight: 700; }
+.upgrade-list {
+  display: grid;
+  gap: 2px;
+  max-height: 340px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+}
+.upgrade-list:empty { display: none; }
+.upgrade-list li { margin: 0; }
+.upgrade-list button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.upgrade-list button:hover:enabled { background: #3584e414; }
+.upgrade-list button[aria-pressed="true"] { background: #3584e414; box-shadow: inset 0 0 0 1px #3584e433; }
+.upgrade-list button:disabled { cursor: default; opacity: .55; }
+.upgrade-row-icon { width: 32px; height: 32px; background: #fff2e7; color: #a93600; font-size: 15px; }
+.upgrade-row-icon::before { display: none; }
+.upgrade-row-icon::after { content: "✦"; line-height: 1; }
+.upgrade-row-text { display: grid; gap: 1px; min-width: 0; flex: 1; }
+.upgrade-row-text strong { overflow: hidden; color: var(--text-primary); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.upgrade-row-text span { color: var(--text-secondary); font-size: 12px; }
+.upgrade-row-price { flex: none; min-height: 24px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.upgrade-row-price.is-muted { color: var(--text-muted); }
+@media (max-width: 680px) {
+  .upgrade-shop-content { grid-template-columns: 1fr; gap: 14px; padding: 14px 16px 18px; }
+  .upgrade-shop-bar { padding: 12px 16px; }
+  #upgrade-status { padding-inline: 16px; }
+  .upgrade-list { max-height: 220px; order: -1; }
+  .upgrade-board { display: contents; }
+  .upgrade-board h3 { display: none; }
+}
 .aircraft-upgrade-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 29px; }
 .aircraft-upgrade-name { display: flex; align-items: center; gap: 10px; color: var(--text-primary); font-size: 14px; font-weight: 600; }
 .aircraft-upgrade-icon { width: 25px; height: 25px; display: grid; place-items: center; border-radius: 7px; background: #fff2e7; color: #d66b19; font-size: 13px; }

@@ -48,13 +48,15 @@ function buildRoute(origin, destination, flight) {
   if (km > 800) blocked.push("OUT_OF_RANGE");
   const speed = Number(flight.speed_kmh) > 0 ? Number(flight.speed_kmh) : 220;
   const effectiveSpeed = speed * (Number(flight.aircraft_condition) < 50 ? 0.8 : 1);
+  // Durability upgrades reduce wear; keep this in step with the server estimate.
+  const wearFactor = 1 - Math.max(0, Number(flight.wear_reduction_pct) || 0) / 100;
   return {
     destination_ident: destination.ident,
     name: destination.name,
     iata_code: destination.iata_code,
     distance_km: km,
     fuel_required: Math.ceil((5 + km * burn) * 100) / 100,
-    condition_loss: Math.ceil((1 + km / 200) * 100 - 1e-10) / 100,
+    condition_loss: Math.ceil((1 + km / 200) * wearFactor * 100 - 1e-10) / 100,
     flight_minutes: Math.ceil(30 + 60 * km / effectiveSpeed),
     blocked_by: blocked
   };

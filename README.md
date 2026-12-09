@@ -8,10 +8,12 @@
 
 Each active, claimed pilot account gets one row. Active, won, and lost saves
 are all eligible. Anonymous local saves and inactive accounts are excluded.
-The best save for the selected category supplies every statistic on that row.
-Equal scores use the save ID to choose a pilot’s save and the account ID to
-order pilots consistently. A delivery counts once when its persisted status is
-`completed`, including late completions.
+Each column reports the pilot’s best value across all their saves (highest
+money, highest reputation, and most completed deliveries), so a pilot’s
+reputation shows even when their richest save has none. The `sort` category
+decides the ranking order only. Ties are broken by account ID so order is
+stable. A delivery counts once when its persisted status is `completed`,
+including late completions.
 
 The response contains `sort`, `offset`, `limit`, `entries`, `current_player`,
 and `next_offset`. Rows contain rank, display name, money, reputation, completed

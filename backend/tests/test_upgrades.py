@@ -154,3 +154,43 @@ class UpgradeTests(GameTestCase):
         flight = self.send("fly", {"destination_ident": "EETN"}, 4).json
         for field in ("flight_minutes", "fuel_required", "condition_loss"):
             self.assertEqual(flight["result"][field], preview[field])
+
+    def test_levelling_an_installed_upgrade_does_not_need_an_extra_slot(self):
+        self.fund()
+        self.sql("UPDATE plane_model SET upgrade_slots = 1 WHERE id = (SELECT model_id FROM plane WHERE game_id = %s)",
+                 (self.game_id,))
+        self.assertEqual(self.buy("extended_cargo_pods", 1).status_code, 200)
+        second = self.buy("extended_cargo_pods", 2)
+        self.assertEqual(second.status_code, 200, second.json)
+        self.assertEqual(self.buy("auxiliary_fuel_tanks", 3).json["code"], "UPGRADE_SLOTS_FULL")
+        board = self.board()
+        self.assertEqual((board["used_slots"], board["upgrade_slots"]), (1, 1))
+        pods = next(upgrade for upgrade in board["upgrades"] if upgrade["code"] == "extended_cargo_pods")
+        self.assertEqual(pods["level"], 2)
+        self.assertTrue(pods["can_purchase"])
+        self.assertIsNone(pods["restriction"])
+
+    def test_quoted_stats_match_applied_state(self):
+        self.fund()
+        self.sql("UPDATE plane_model SET upgrade_slots = 5 WHERE id = (SELECT model_id FROM plane WHERE game_id = %s)",
+                 (self.game_id,))
+        for version, upgrade in enumerate(
+                ("performance_engine_tune", "performance_engine_tune", "winglet_aerodynamics"), 1):
+            quote = next(row for row in self.board()["upgrades"] if row["code"] == upgrade)
+            expected = {stat["label"]: stat["next"] for stat in quote["stats"]}
+            response = self.buy(upgrade, version)
+            self.assertEqual(response.status_code, 200, response.json)
+            plane = response.json["state"]["plane"]
+            if "Cruise speed" in expected:
+                self.assertAlmostEqual(plane["speed_kmh"], expected["Cruise speed"], places=2)
+            if "Fuel burn" in expected:
+                self.assertAlmostEqual(plane["fuel_burn_per_km"], expected["Fuel burn"], places=4)
+
+    def test_upgrade_preserves_current_condition(self):
+        self.fund()
+        self.sql("UPDATE plane SET condition_pct = 37.5 WHERE game_id = %s", (self.game_id,))
+        response = self.buy("reinforced_airframe", 1)
+        self.assertEqual(response.status_code, 200, response.json)
+        plane = response.json["state"]["plane"]
+        self.assertEqual(plane["condition_pct"], 37.5)
+        self.assertEqual(plane["wear_reduction_pct"], 4.0)

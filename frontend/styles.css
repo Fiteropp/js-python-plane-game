@@ -1368,40 +1368,49 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
 .trade-status { color: var(--text-secondary); font-size: 13px; }
 #confirm-trade { width: 100%; height: 40px; font-size: 15px; }
 
-#service-dialog { width: min(354px, calc(100vw - 32px)); }
-.service-overlay .overlay-header { justify-content: center; padding: 6px 16px; position: relative; }
-.service-overlay .overlay-header h2 { font-size: 12px; }
-.service-overlay .overlay-header .icon-button { position: absolute; right: 12px; width: 22px; height: 22px; font-size: 15px; }
-.service-overlay .overlay-body { padding: 15px 16px 15px; }
-.service-condition-head { display: flex; justify-content: space-between; align-items: center; font-size: 9px; color: var(--text-secondary); }
-.service-condition-head div { display: grid; gap: 1px; }
-.service-condition-head strong { font-size: 12px; color: var(--text-primary); }
-.service-status { padding: 3px 10px; border-radius: 99px; background: #e7f6ef; color: #268259; font-size: 9px; font-weight: 700; }
+#service-dialog {
+  width: min(520px, calc(100vw - 24px));
+  max-width: none;
+  max-height: min(92vh, 820px);
+  overflow: auto;
+}
+.service-body { display: grid; gap: 16px; padding: 18px 20px 20px; }
+
+.service-condition { display: grid; gap: 7px; }
+.service-condition-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.service-condition-head div { display: grid; gap: 2px; }
+.service-condition-head strong { color: var(--text-primary); font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.service-status { padding: 3px 10px; border-radius: 10px; background: #26a2691a; color: #1b7a4b; font-size: 10px; font-weight: 700; letter-spacing: .02em; }
 .service-status.is-fair { background: #fff3d8; color: #946200; }
 .service-status.is-poor { background: #fde8e8; color: #a51d2d; }
-.service-condition-track { height: 4px; margin: 3px 0 22px; border-radius: 99px; background: #e4e6e8; overflow: hidden; }
-.service-condition-track span { display: block; width: 0; height: 100%; border-radius: inherit; background: #27a36a; transition: width 150ms ease; }
-.service-level-heading { display: grid; gap: 0; }
-.service-level-heading > span { font-size: 9px; line-height: 11px; color: var(--text-secondary); }
-.service-level-heading strong { font-size: 20px; line-height: 1; }
-.service-level-heading small { font-size: 9px; line-height: 12px; color: var(--text-muted); }
-.service-slider-wrap { margin: 6px 0 8px; }
-#service-level { appearance: none; width: 100%; height: 14px; margin: 0; background: transparent; accent-color: var(--accent-blue); }
-#service-level::-webkit-slider-runnable-track { height: 4px; border-radius: 99px; background: #dfe1e3; }
-#service-level::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 2px solid var(--accent-blue); border-radius: 50%; background: #fff; }
-#service-level::-moz-range-track { height: 4px; border-radius: 99px; background: #dfe1e3; }
-#service-level::-moz-range-thumb { width: 11px; height: 11px; border: 2px solid var(--accent-blue); border-radius: 50%; background: #fff; }
-.service-level-labels { display: flex; justify-content: space-between; font-size: 8px; color: var(--text-muted); }
-.service-level-labels button { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; }
-.service-level-labels button.is-selected { color: var(--accent-blue-dark); font-weight: 700; }
-.service-summary { display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 7.5px 10px; margin: 10px 0 7px; border-radius: 7px; background: #f3f4f5; }
-.service-summary div { display: grid; align-content: center; gap: 2px; padding: 0 7px; border-right: 1px solid #dfe1e3; }
-.service-summary div:first-child { padding-left: 0; }
-.service-summary div:last-child { padding-right: 0; border-right: 0; }
-.service-summary span { font-size: 7px; font-weight: 700; color: var(--text-muted); }
-.service-summary strong { font-size: 11px; color: var(--text-primary); white-space: nowrap; }
-.service-summary div:nth-child(2) strong { color: #27a36a; }
-#confirm-service { width: 100%; height: 28px; min-height: 28px; padding: 5px 8px; border-radius: 5px; font-size: 11px; }
+.service-condition-track { height: 6px; border-radius: 3px; background: var(--border-color); overflow: hidden; }
+.service-condition-track span { display: block; width: 0; height: 100%; border-radius: inherit; background: #26a269; transition: width 150ms ease; }
+
+.service-level { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--border-color); }
+.service-level-heading { display: grid; gap: 2px; }
+.service-level-heading strong { color: var(--text-primary); font-size: 32px; font-weight: 700; line-height: 1; }
+.service-level-heading small { color: var(--text-muted); font-size: 12px; }
+#service-level { appearance: none; width: 100%; height: 16px; margin: 2px 0 0; background: transparent; accent-color: var(--accent-blue); }
+#service-level::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: var(--border-color); }
+#service-level::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -5px; border: 3px solid var(--accent-blue); border-radius: 50%; background: #fff; }
+#service-level::-moz-range-track { height: 8px; border-radius: 4px; background: var(--border-color); }
+#service-level::-moz-range-thumb { width: 14px; height: 14px; border: 3px solid var(--accent-blue); border-radius: 50%; background: #fff; }
+.service-level-labels { display: flex; justify-content: space-between; }
+.service-level-labels button {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.service-level-labels button.is-selected { color: var(--accent-blue-dark); }
+
+.service-summary strong { font-variant-numeric: tabular-nums; }
+.service-summary div:nth-child(2) strong { color: #1b7a4b; }
+.service-summary div:last-child strong { color: var(--text-secondary); font-size: 13px; }
+#confirm-service { width: 100%; height: 40px; min-height: 40px; font-size: 15px; }
 
 #aircraft-dialog {
   width: min(740px, calc(100vw - 24px));

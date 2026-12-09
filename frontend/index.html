@@ -330,21 +330,21 @@
 <dialog id="history" class="overlay info-overlay" aria-labelledby="history-title"><div class="overlay-header"><h2 id="history-title">Game history</h2></div><div class="overlay-body"><ol id="history-entries"></ol><p id="history-status" role="status"></p><button id="history-more" class="btn" hidden>Load more</button><button id="history-retry" class="btn" hidden>Retry</button><form method="dialog"><button class="btn">Back</button></form></div></dialog>
 
 
-  <dialog id="fuel-trade" class="overlay trade-overlay">
+  <dialog id="fuel-trade" class="overlay trade-overlay" aria-labelledby="fuel-trade-title">
 
       <div class="overlay-header">
-          <h2>Fuel Market</h2>
-          <button data-close="fuel-trade">×</button>
+          <h2 id="fuel-trade-title">Fuel Market</h2>
+          <button class="icon-button" type="button" data-close="fuel-trade" aria-label="Close">×</button>
       </div>
 
       <div class="overlay-body">
 
           <div class="trade-options">
-              <button id="trade-buy" class="active">
+              <button id="trade-buy" class="active" type="button" aria-pressed="true">
                   Buy Fuel
               </button>
 
-              <button id="trade-sell">
+              <button id="trade-sell" type="button" aria-pressed="false">
                   Sell Fuel
               </button>
           </div>
@@ -359,7 +359,7 @@
           </label>
 
           <div class="quantity-controls">
-              <button id="quantity-minus">−</button>
+              <button id="quantity-minus" type="button" aria-label="Decrease quantity">−</button>
 
               <input
                   id="fuel-quantity"
@@ -369,7 +369,7 @@
                   value="10"
               >
 
-              <button id="quantity-plus">+</button>
+              <button id="quantity-plus" type="button" aria-label="Increase quantity">+</button>
           </div>
 
           <div class="transaction-summary">
@@ -400,13 +400,13 @@
               </p>
           </div>
 
-          <p id="trade-error" class="error-message" hidden></p>
+          <p id="trade-error" class="error-message" role="alert" hidden></p>
 
           <p id="trade-status" role="status">
               Review your transaction.
           </p>
 
-          <button id="confirm-trade">
+          <button id="confirm-trade" class="blue" type="button">
               Confirm Transaction
           </button>
 

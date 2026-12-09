@@ -16,7 +16,7 @@ from services.actions import (
 )
 from services.deliveries import (
     OFFER_SCOPE, OFFER_VALIDITY, accept_delivery, count_offers, offer_scope, refresh_offers,
-    occupied_cargo_slots, read_cargo,
+    delivery_payment, occupied_cargo_slots, read_cargo, settle_deliveries,
 )
 from services.flights import fly, airport_locked, flight_estimate
 from services.restrictions import read_airport_access
@@ -48,7 +48,7 @@ STARTER_AIRCRAFT = {
 def _session_state(cursor, game_id):
     cursor.execute(
         """
-        SELECT g.id, g.name, g.location, g.money, g.reputation, g.status,
+        SELECT g.id, g.name, g.location, g.money, g.cumulative_income, g.reputation, g.status,
                g.end_reason, g.game_time, g.state_version,
                a.name AS location_name,
                p.id AS plane_id, p.name AS aircraft_name, pm.code AS aircraft_model,
@@ -98,6 +98,10 @@ def _session_state(cursor, game_id):
             "destination_longitude_deg": delivery["longitude_deg"],
             "status": delivery["status"],
             "reward_money": float(delivery["reward_money"]),
+            "payable_money": float(delivery_payment(
+                delivery["reward_money"], delivery["deadline_game_time"] is not None
+                and game["game_time"] > delivery["deadline_game_time"],
+            )),
             "reward_reputation": delivery["reward_reputation"],
             "deadline_game_time": delivery["deadline_game_time"],
             "penalty_applied": bool(delivery["penalty_applied"]),
@@ -131,7 +135,7 @@ def _session_state(cursor, game_id):
         "status": game["status"],
         "end_reason": game["end_reason"],
         "money": float(game["money"]),
-        "cumulative_income": 0.0,
+        "cumulative_income": float(game["cumulative_income"]),
         "reputation": game["reputation"],
         "aircraft": {
             "name": game["aircraft_name"] or "Starter aircraft",
@@ -219,7 +223,7 @@ def _history_receipt(row):
         destination = result.get("destination_ident")
         if result.get("origin_ident"):
             changes["location"] = destination or state.get("location_ident")
-        if destination:
+        if destination and not result.get("would_destroy"):
             events.append({"type": "arrived", "airport": destination})
         if result.get("would_destroy"):
             events.append({"type": "aircraft_destroyed"})
@@ -242,6 +246,8 @@ def _history_receipt(row):
             changes["condition_pct"] = points
         if cost is not None:
             changes["money"] = -cost
+        if result.get("minutes") is not None:
+            changes["game_time"] = result["minutes"]
         events.append({
             "type": "serviced",
             "condition_after": _round_history_number(result.get("condition_after")),
@@ -251,6 +257,17 @@ def _history_receipt(row):
         if minutes is not None:
             changes["game_time"] = minutes
         events.append({"type": "waited", "minutes": minutes})
+
+    delivery_events = result.get("delivery_events") or []
+    events.extend(delivery_events)
+    if command_type == "fly" and result.get("would_destroy"):
+        events.append({"type": "game_ended", "reason": "aircraft_destroyed"})
+    money = sum(Decimal(str(event.get("paid_money", 0))) for event in delivery_events)
+    reputation = sum(event.get("reputation_delta", 0) for event in delivery_events)
+    if money:
+        changes["money"] = round(changes.get("money", 0) + float(money), 2)
+    if reputation:
+        changes["reputation"] = reputation
 
     return {
         "command_id": row["command_id"],
@@ -522,13 +539,15 @@ def _apply_service(cursor, game, params):
         raise ActionError("INSUFFICIENT_FUNDS", "Not enough credits for this repair.", 409)
 
     condition_after = condition + points
+    minutes = 60
+    game_time = game["game_time"] + minutes
     cursor.execute(
         "UPDATE plane SET condition_pct = %s WHERE game_id = %s",
         (condition_after, game["id"]),
     )
     cursor.execute(
-        "UPDATE game SET money = %s WHERE id = %s",
-        (money - cost, game["id"]),
+        "UPDATE game SET money = %s, game_time = %s WHERE id = %s",
+        (money - cost, game_time, game["id"]),
     )
     cursor.execute(
         """
@@ -540,7 +559,7 @@ def _apply_service(cursor, game, params):
         (
             plane["id"],
             game["location"],
-            _game_time(cursor, game),
+            game_time,
             condition,
             condition_after,
             cost,
@@ -550,6 +569,7 @@ def _apply_service(cursor, game, params):
     return {
         "points": float(points),
         "condition_after": float(condition_after),
+        "minutes": minutes,
         "cost": float(cost),
         "money": float(money - cost),
     }
@@ -1059,6 +1079,9 @@ def game_command(game_id):
         conn.rollback()
         def apply_and_refresh(cursor, game, action_params):
             result = handler(cursor, game, action_params)
+            delivery_events = settle_deliveries(cursor, game, arrived=command_type == "fly")
+            if delivery_events:
+                result["delivery_events"] = delivery_events
             refresh_offers(cursor, game["id"])
             return result
 

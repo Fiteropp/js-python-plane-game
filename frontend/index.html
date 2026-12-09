@@ -218,7 +218,10 @@
 
       <div class="hud" aria-label="Flight status">
         <article class="hud-card event-card">
-          <h2>Event Log</h2>
+          <div class="card-heading">
+            <h2>Event Log</h2>
+            <button type="button" class="link-button" id="open-log" hidden>Open log</button>
+          </div>
           <ul id="event-log" class="event-list" aria-live="polite"></ul>
         </article>
         <article class="hud-card fuel-card">

@@ -232,6 +232,7 @@ function renderEvents() {
 
     const label = document.createElement("span");
     label.textContent = event.text;
+    label.title = event.text;
     row.append(label);
 
     if (event.amount) {
@@ -254,12 +255,45 @@ function addEvent(text, amount = "", tone = "") {
   renderEvents();
 }
 
+function deliveryEventText(event, destination = event.destination) {
+  const count = event.count || 1;
+  const deliveries = count === 1 ? "Delivery" : count + " deliveries";
+  const reputation = (event.reputation_delta > 0 ? "+" : "") + event.reputation_delta + " reputation";
+  if (event.type === "delivery_overdue") return deliveries + " overdue · " + destination + " · " + reputation;
+  const slots = event.cargo_slots_released + (event.cargo_slots_released === 1 ? " slot released" : " slots released");
+  if (event.type === "delivery_failed") return deliveries + " failed · " + destination + " · " + slots;
+  const outcome = event.outcome === "late" ? " completed late" : " completed";
+  return deliveries + outcome + " · " + destination + " · " + reputation + " · " + slots;
+}
+
+function showDeliveryEvents(deliveryEvents = []) {
+  const groups = new Map();
+  for (const event of deliveryEvents) {
+    const key = event.type + ":" + (event.outcome || "");
+    if (!groups.has(key)) {
+      groups.set(key, { ...event, count: 0, destinations: new Set(), paid_money: 0,
+        reputation_delta: 0, cargo_slots_released: 0 });
+    }
+    const group = groups.get(key);
+    group.count++;
+    group.destinations.add(event.destination);
+    group.paid_money += event.paid_money || 0;
+    group.reputation_delta += event.reputation_delta;
+    group.cargo_slots_released += event.cargo_slots_released || 0;
+  }
+  for (const event of groups.values()) {
+    const payment = event.type === "delivery_completed" ? "+$" + formatDetailed(event.paid_money) : "";
+    addEvent(deliveryEventText(event, [...event.destinations].join(", ")), payment, "positive");
+  }
+}
+
  
 // GAME PANEL
  
 
 function updatePanel(flight) {
   if (!flight) return;
+  byId("open-log").hidden = saved?.source !== "server";
 
   const ident = flight.location?.ident || "—";
   const airport = window.MapApp?.getAirport(ident);
@@ -474,6 +508,7 @@ async function service() {
         "Serviced at " + codeFor(next.flight.location.ident),
         "−$" + format(result.cost)
       );
+      showDeliveryEvents(result.delivery_events);
 
       if (typeof loadRoutes === "function") loadRoutes();
     } catch (error) {
@@ -565,10 +600,12 @@ function deliveryAirportLabel(name, ident) {
 function deliverySummary(delivery, gameTime) {
   const origin = deliveryAirportLabel(delivery.origin_name, delivery.origin);
   const destination = deliveryAirportLabel(delivery.destination_name, delivery.destination);
-  let summary = origin + " → " + destination + " · Payment $" + formatDetailed(delivery.reward_money);
+  let summary = origin + " → " + destination + " · Payment $" +
+    formatDetailed(delivery.payable_money ?? delivery.reward_money);
   if (delivery.deadline_game_time != null) {
     const remaining = delivery.deadline_game_time - gameTime;
     summary += remaining < 0 ? " · Overdue by " + Math.abs(remaining) + " min" : " · " + remaining + " min remaining";
+    if (delivery.penalty_applied) summary += " · Penalty applied";
   }
   return summary;
 }

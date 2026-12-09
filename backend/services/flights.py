@@ -106,12 +106,6 @@ def fly(cursor, game, params):
         WHERE id = %s
     """, (destination_ident, arrival_time, "lost" if destroyed else "active",
           "aircraft_destroyed" if destroyed else None, game["id"]))
-    if destroyed:
-        cursor.execute("""
-            UPDATE delivery SET status = 'failed'
-            WHERE game_id = %s AND plane_id = %s AND status = 'active'
-        """, (game["id"], plane["id"]))
-
     if visit:
         cursor.execute("UPDATE airport_visit SET departed_at_game_time = %s WHERE id = %s",
                        (game["game_time"], visit["id"]))

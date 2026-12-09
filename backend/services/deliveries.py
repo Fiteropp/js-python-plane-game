@@ -10,6 +10,8 @@ from services.restrictions import read_airport_access
 OFFER_LIMIT = 3
 OFFER_VALIDITY = 120
 CENT = Decimal("0.01")
+OVERDUE_REPUTATION_PENALTY = 10
+MAX_REPUTATION = 100
 OFFER_SCOPE = """
     d.game_id = %s AND d.origin_ident = %s AND d.plane_id = %s
     AND d.status = 'offered' AND d.offered_at_game_time > %s
@@ -170,3 +172,90 @@ def accept_delivery(cursor, game, params):
         WHERE id = %s
     """, (now, deadline, delivery_id))
     return {"delivery_id": delivery_id, "accepted_at_game_time": now, "deadline_game_time": deadline}
+
+
+def delivery_payment(reward_money, late):
+    return (reward_money / 2).quantize(CENT, rounding=ROUND_HALF_UP) if late else reward_money
+
+
+def settle_deliveries(cursor, game_before, *, arrived):
+    """Apply Issue #11 delivery rules inside the already locked game command."""
+    cursor.execute("SELECT location, game_time, status, reputation FROM game WHERE id = %s",
+                   (game_before["id"],))
+    game = cursor.fetchone()
+    ended = game["status"] != "active"
+    now = game["game_time"]
+    if not ended and not arrived and now <= game_before["game_time"]:
+        return []
+
+    cursor.execute("""
+        SELECT d.id, d.destination_ident, a.name AS destination_name, d.deadline_game_time,
+               d.reward_money, d.reward_reputation, d.penalty_applied,
+               (SELECT COALESCE(SUM(i.cargo_size * di.quantity), 0)
+                FROM delivery_item di JOIN item i ON i.id = di.item_id
+                WHERE di.delivery_id = d.id) AS cargo_slots
+        FROM delivery d JOIN airport a ON a.ident = d.destination_ident
+        WHERE d.game_id = %s AND d.status = 'active'
+        ORDER BY d.deadline_game_time, d.id
+        FOR UPDATE
+    """, (game_before["id"],))
+    deliveries = cursor.fetchall()
+    events = []
+    reputation = game["reputation"]
+    income = Decimal("0.00")
+
+    def event(delivery, kind, **outcome):
+        events.append({
+            "type": kind, "delivery_id": str(delivery["id"]),
+            "destination": delivery["destination_ident"],
+            "destination_name": delivery["destination_name"],
+            **outcome,
+        })
+
+    if ended:
+        for delivery in deliveries:
+            cursor.execute("UPDATE delivery SET status = 'failed' WHERE id = %s AND status = 'active'",
+                           (delivery["id"],))
+            if cursor.rowcount:
+                event(delivery, "delivery_failed", paid_money=0, reputation_delta=0,
+                      cargo_slots_released=int(delivery["cargo_slots"]))
+        return events
+
+    for delivery in deliveries:
+        deadline = delivery["deadline_game_time"]
+        if deadline is None or now <= deadline or delivery["penalty_applied"]:
+            continue
+        cursor.execute("""
+            UPDATE delivery SET penalty_applied = 1, penalty_reputation = %s
+            WHERE id = %s AND status = 'active' AND penalty_applied = 0
+        """, (OVERDUE_REPUTATION_PENALTY, delivery["id"]))
+        if cursor.rowcount:
+            after = max(0, reputation - OVERDUE_REPUTATION_PENALTY)
+            event(delivery, "delivery_overdue", reputation_delta=after - reputation)
+            reputation = after
+
+    if arrived:
+        for delivery in deliveries:
+            deadline = delivery["deadline_game_time"]
+            if delivery["destination_ident"] != game["location"] or deadline is None:
+                continue
+            late = now > deadline
+            outcome = "late" if late else "on_time"
+            cursor.execute("""
+                UPDATE delivery SET status = 'completed', outcome = %s, completed_at_game_time = %s
+                WHERE id = %s AND status = 'active'
+            """, (outcome, now, delivery["id"]))
+            if cursor.rowcount:
+                paid = delivery_payment(delivery["reward_money"], late)
+                after = reputation if late else min(MAX_REPUTATION, reputation + delivery["reward_reputation"])
+                event(delivery, "delivery_completed", outcome=outcome, paid_money=float(paid),
+                      reputation_delta=after - reputation, cargo_slots_released=int(delivery["cargo_slots"]))
+                income += paid
+                reputation = after
+
+    if income or reputation != game["reputation"]:
+        cursor.execute("""
+            UPDATE game SET money = money + %s, cumulative_income = cumulative_income + %s, reputation = %s
+            WHERE id = %s
+        """, (income, income, reputation, game_before["id"]))
+    return events

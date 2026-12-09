@@ -410,6 +410,7 @@ async function depart(route) {
   let inflightVisible = false;
   try {
     let next;
+    let deliveryEvents;
     if (saved.source === "local") {
       const condition = Math.max(0, Math.round((Number(flight.aircraft_condition) - route.condition_loss) * 100) / 100);
       next = {
@@ -431,11 +432,12 @@ async function depart(route) {
           commandId: newId()
         };
       }
-      const { saved: nextSaved } = await sendCommand(flight, "fly", {
+      const { saved: nextSaved, result } = await sendCommand(flight, "fly", {
         destination_ident: destinationIdent
       }, pendingFlyCommand.expectedVersion, pendingFlyCommand.commandId);
       pendingFlyCommand = null;
       next = nextSaved.flight;
+      deliveryEvents = result?.delivery_events;
       next.location = { ident: destinationIdent, name: route.name };
     }
 
@@ -457,7 +459,9 @@ async function depart(route) {
     updatePanel(next);
     hideInflight();
     inflightVisible = false;
-    addEvent("Arrived at " + destinationCode, "−" + format(route.fuel_required) + " L");
+    addEvent(next.status === "lost" ? "Aircraft destroyed" : "Arrived at " + destinationCode,
+      "−" + format(route.fuel_required) + " L");
+    showDeliveryEvents(deliveryEvents);
     await loadRoutes();
     return true;
   } catch (error) {

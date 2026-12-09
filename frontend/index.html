@@ -353,6 +353,32 @@
         <div class="overlay-body"><p id="service-info"></p></div>
       </dialog>
 
+      <dialog id="service-dialog" class="overlay service-overlay" aria-labelledby="service-dialog-title" autofocus>
+        <div class="overlay-header">
+          <h2 id="service-dialog-title">Service Aircraft</h2>
+          <button class="icon-button" type="button" data-close="service-dialog" aria-label="Close">×</button>
+        </div>
+        <div class="overlay-body">
+          <div class="service-condition-head">
+            <div><span>Condition</span><strong><span id="service-condition">—</span>%</strong></div>
+            <span id="service-status" class="service-status">Good</span>
+          </div>
+          <div class="service-condition-track"><span id="service-condition-fill"></span></div>
+          <div class="service-level-heading"><span>Service level</span><strong id="service-level-name">Standard</strong><small id="service-level-description">Recommended service package · +2 condition</small></div>
+          <div class="service-slider-wrap">
+            <input id="service-level" type="range" min="0" max="2" step="1" value="1" aria-label="Service level">
+            <div class="service-level-labels"><button type="button" data-level="0">Inspection</button><button type="button" data-level="1">Standard</button><button type="button" data-level="2">Full overhaul</button></div>
+          </div>
+          <div class="service-summary">
+            <div><span>SERVICE COST</span><strong id="service-cost">—</strong></div>
+            <div><span>CONDITION AFTER</span><strong id="service-projected-condition">—</strong></div>
+            <div><span>NEXT SERVICE</span><strong id="service-next">+40h</strong></div>
+          </div>
+          <p id="service-error" class="error-message" role="alert" hidden></p>
+          <button id="confirm-service" class="blue" type="button">Book Standard Service · $420.00</button>
+        </div>
+      </dialog>
+
       <dialog id="menu" class="overlay menu-overlay" aria-label="Game menu">
         <button id="resume" class="btn btn-primary">Resume</button>
         <button id="open-flights" class="btn">Flight destinations</button>

@@ -518,32 +518,55 @@ def _apply_service(cursor, game, params):
     plane = _plane_for_update(cursor, game["id"])
     condition = Decimal(str(plane["condition_pct"]))
     missing = Decimal("100.00") - condition
-    if missing <= 0:
-        raise ActionError("REPAIR_LIMIT", "The aircraft is already in perfect condition.", 409)
-
-    requested = params.get("points", params.get("condition"))
-    if requested is None or requested == "full":
+    package = params.get("package")
+    if package == "inspection":
+        points = Decimal("0.00")
+        cost = Decimal("120.00")
+        maintenance_type = "inspection"
+    elif package == "standard":
+        if missing <= 0:
+            raise ActionError("REPAIR_LIMIT", "The aircraft is already in perfect condition.", 409)
+        points = min(Decimal("2.00"), missing)
+        cost = (Decimal("420.00") * points / Decimal("2.00")).quantize(Decimal("0.01"))
+        maintenance_type = "service"
+    elif package == "full_overhaul":
+        if missing <= 0:
+            raise ActionError("REPAIR_LIMIT", "The aircraft is already in perfect condition.", 409)
         points = missing
+        cost = (points * Decimal("210.00")).quantize(Decimal("0.01"))
+        maintenance_type = "service"
     else:
-        points = _decimal_param(requested, "points")
+        if missing <= 0:
+            raise ActionError("REPAIR_LIMIT", "The aircraft is already in perfect condition.", 409)
+        requested = params.get("points", params.get("condition"))
+        if requested is None or requested == "full":
+            points = missing
+        else:
+            points = _decimal_param(requested, "points")
+        if points <= 0:
+            raise ActionError("INVALID_INPUT", "Repair points must be greater than zero.", 422)
+        if points > missing:
+            raise ActionError("REPAIR_LIMIT", "Cannot repair more condition than the aircraft is missing.", 409)
+        rate = Decimal(str(plane["repair_cost_per_point"]))
+        cost = (points * rate).quantize(Decimal("0.01"))
+        maintenance_type = "repair"
 
-    if points <= 0:
-        raise ActionError("INVALID_INPUT", "Repair points must be greater than zero.", 422)
-    if points > missing:
-        raise ActionError("REPAIR_LIMIT", "Cannot repair more condition than the aircraft is missing.", 409)
-
-    rate = Decimal(str(plane["repair_cost_per_point"]))
-    cost = (points * rate).quantize(Decimal("0.01"))
     money = Decimal(str(game["money"]))
     if cost > money:
         raise ActionError("INSUFFICIENT_FUNDS", "Not enough credits for this repair.", 409)
 
     condition_after = condition + points
     minutes = 60
-    game_time = game["game_time"] + minutes
+    game_time = _game_time(cursor, game) + minutes
     cursor.execute(
-        "UPDATE plane SET condition_pct = %s WHERE game_id = %s",
-        (condition_after, game["id"]),
+        """
+        UPDATE plane
+        SET condition_pct = %s,
+            last_maintenance_game_time = %s,
+            last_maintenance_condition_pct = %s
+        WHERE game_id = %s
+        """,
+        (condition_after, game_time, condition_after, game["id"]),
     )
     cursor.execute(
         "UPDATE game SET money = %s, game_time = %s WHERE id = %s",
@@ -554,16 +577,17 @@ def _apply_service(cursor, game, params):
         INSERT INTO plane_maintenance
             (plane_id, airport_ident, game_time, maintenance_type,
              condition_before, condition_after, cost, notes)
-        VALUES (%s, %s, %s, 'repair', %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             plane["id"],
             game["location"],
             game_time,
+            maintenance_type,
             condition,
             condition_after,
             cost,
-            "Service performed at the airport",
+            f"{package or 'repair'} performed at the airport",
         ),
     )
     return {
@@ -572,6 +596,7 @@ def _apply_service(cursor, game, params):
         "minutes": minutes,
         "cost": float(cost),
         "money": float(money - cost),
+        "package": package,
     }
 
 

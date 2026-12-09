@@ -269,6 +269,62 @@
         <div class="overlay-body"><p id="service-info"></p></div>
       </dialog>
 
+      <dialog id="aircraft-dialog" class="overlay aircraft-overlay" aria-labelledby="aircraft-dialog-title">
+        <div class="overlay-header">
+          <h2 id="aircraft-dialog-title">Aircraft</h2>
+          <button class="icon-button" type="button" data-close="aircraft-dialog" aria-label="Close">×</button>
+        </div>
+        <div class="overlay-body">
+          <div class="aircraft-hero">
+            <div class="aircraft-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5L21 16z"/></svg>
+            </div>
+            <div class="aircraft-identity">
+              <h3 id="aircraft-name">Aircraft</h3>
+              <p id="aircraft-subtitle">Model details</p>
+              <div><span id="aircraft-status" class="aircraft-status">Active</span><span id="aircraft-model-code"></span></div>
+            </div>
+          </div>
+          <div class="aircraft-chips" aria-label="Aircraft status">
+            <span id="aircraft-condition-chip" class="aircraft-chip chip-green">Condition —</span>
+            <span id="aircraft-cargo-chip" class="aircraft-chip chip-blue">Cargo —</span>
+            <span id="aircraft-fuel-chip" class="aircraft-chip chip-neutral">Fuel —</span>
+            <span id="aircraft-speed-chip" class="aircraft-chip chip-blue">Speed —</span>
+            <span id="aircraft-range-chip" class="aircraft-chip chip-neutral">Range —</span>
+          </div>
+          <div class="aircraft-detail-grid">
+            <section class="aircraft-detail-card" aria-labelledby="aircraft-performance-title">
+              <h3 id="aircraft-performance-title">Performance</h3>
+              <div class="aircraft-detail-row"><span>Cruise speed</span><strong id="aircraft-speed">—</strong></div>
+              <div class="aircraft-detail-row"><span>Fuel burn</span><strong id="aircraft-burn">—</strong></div>
+              <div class="aircraft-detail-row"><span>Range</span><strong id="aircraft-range">—</strong></div>
+            </section>
+            <section class="aircraft-detail-card" aria-labelledby="aircraft-capacity-title">
+              <h3 id="aircraft-capacity-title">Capacity</h3>
+              <div class="aircraft-detail-row"><span>Cargo hold</span><strong id="aircraft-cargo">—</strong></div>
+              <div class="aircraft-detail-row"><span>Fuel tank</span><strong id="aircraft-fuel">—</strong></div>
+              <div class="aircraft-detail-row"><span>Upgrades</span><strong id="aircraft-upgrade-count">—</strong></div>
+            </section>
+          </div>
+          <section class="aircraft-airframe" aria-labelledby="aircraft-airframe-title">
+            <h3 id="aircraft-airframe-title">Airframe</h3>
+            <div class="airframe-stats">
+              <div><span>Total distance</span><strong id="aircraft-distance">—</strong></div>
+              <div><span>Flight time</span><strong id="aircraft-flight-time">—</strong></div>
+              <div><span>Last service</span><strong id="aircraft-last-service">—</strong></div>
+            </div>
+          </section>
+          <section class="aircraft-upgrades" aria-labelledby="aircraft-upgrades-title">
+            <h3 id="aircraft-upgrades-title">Installed upgrades</h3>
+            <ul id="aircraft-upgrade-list"></ul>
+          </section>
+          <div id="aircraft-service-due" class="aircraft-service-due" role="status">
+            <span class="service-warning-icon" aria-hidden="true">!</span>
+            <span id="aircraft-service-message">Service schedule unavailable.</span>
+          </div>
+        </div>
+      </dialog>
+
       <dialog id="service-dialog" class="overlay service-overlay" aria-labelledby="service-dialog-title" autofocus>
         <div class="overlay-header">
           <h2 id="service-dialog-title">Service Aircraft</h2>

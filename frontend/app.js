@@ -338,21 +338,24 @@ function updatePanel(flight) {
     const remaining = delivery.deadline_game_time - flight.game_time;
 
     deliveryText =
-      delivery.origin +
+      "In progress · " + deliveryAirportLabel(delivery.origin_name, delivery.origin) +
       " → " +
-      delivery.destination +
+      deliveryAirportLabel(delivery.destination_name, delivery.destination) +
       " · Payment $" +
       formatDetailed(delivery.reward_money);
 
     if (delivery.deadline_game_time != null) {
       deliveryText +=
         remaining < 0
-          ? " · Overdue"
+          ? " · Overdue by " + Math.abs(remaining) + " min"
           : " · " + remaining + " min remaining";
     }
   }
 
   display("active-delivery", deliveryText);
+  byId("active-delivery").classList.toggle("delivery-overdue",
+    delivery?.deadline_game_time != null && delivery.deadline_game_time < flight.game_time);
+  byId("show-delivery-destination").hidden = !delivery;
 
   document.dispatchEvent(
     new CustomEvent("game-state", { detail: flight })
@@ -379,17 +382,6 @@ function showInfo(title, text) {
   if (dialog && !dialog.open) {
     dialog.showModal();
   }
-}
-
-function openService(kind) {
-  if (!saved) return;
-
-  const flight = saved.flight;
-
-  showInfo(
-    kind + " · " + codeFor(flight.location.ident),
-    "No delivery jobs are available at this airport yet."
-  );
 }
 
 async function refuel() {
@@ -583,15 +575,54 @@ function showAircraftStats() {
   );
 }
 
+function deliveryAirportLabel(name, ident) {
+  return name && name !== ident ? name + " (" + ident + ")" : ident;
+}
+
 function showInventory() {
   if (!saved) return;
+  const { cargo, cargo_capacity: capacity } = saved.flight;
+  const items = cargo?.items || [];
+  const occupied = cargo?.occupied_slots ?? 0;
+  display("inventory-capacity", format(occupied) + " of " + format(capacity) + " slots");
+  byId("inventory-cargo-fill").style.width = (capacity ? Math.min(100, occupied / capacity * 100) : 0) + "%";
+  byId("inventory-empty").hidden = items.length > 0;
+  const list = byId("inventory-cargo");
+  list.replaceChildren();
+  display("inventory-item-name", "Cargo details");
+  display("inventory-item-info", "Select an item to see its details.");
+  byId("inventory-item-restriction").hidden = true;
 
-  const capacity = Number(saved.flight.cargo_capacity) || 0;
-
-  showInfo(
-    "Inventory · " + codeFor(saved.flight.location.ident),
-    "Cargo capacity: " + format(capacity) + " kg\nNo cargo loaded."
-  );
+  for (const item of items) {
+    const delivery = item.source === "delivery";
+    const metrics = formatDetailed(item.weight_kg * item.quantity) + " kg · " +
+      format(item.cargo_size * item.quantity) + " slots";
+    const row = document.createElement("li");
+    const button = document.createElement("button");
+    const icon = document.createElement("span");
+    const detail = document.createElement("span");
+    const title = document.createElement("strong");
+    const meta = document.createElement("span");
+    button.type = "button";
+    button.setAttribute("aria-pressed", "false");
+    icon.className = "jobs-icon";
+    icon.setAttribute("aria-hidden", "true");
+    title.textContent = item.name + " × " + format(item.quantity);
+    meta.textContent = (delivery ? "Delivery cargo · " : "") + metrics;
+    detail.append(title, meta);
+    button.append(icon, detail);
+    button.addEventListener("click", () => {
+      list.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+      button.setAttribute("aria-pressed", "true");
+      display("inventory-item-name", title.textContent);
+      display("inventory-item-info", metrics);
+      byId("inventory-item-restriction").hidden = !delivery;
+    });
+    row.append(button);
+    list.append(row);
+  }
+  list.querySelector("button")?.click();
+  byId("aircraft-inventory").showModal();
 }
 
  
@@ -1177,18 +1208,11 @@ byId("main-menu").onclick = () => {
   showScreen("home");
 };
 
-byId("view-jobs").onclick = () => {
-  if (typeof openFlightDialog === "function") {
-    openFlightDialog();
-  } else {
-    openService("Jobs");
-  }
-};
-
 byId("refuel").onclick = openFuelTrade;
 byId("service").onclick = service;
 byId("view-stats").onclick = showAircraftStats;
 byId("open-inventory").onclick = showInventory;
+byId("show-delivery-destination").onclick = () => window.MapApp?.showDeliveryDestination();
 
 // Fuel trading controls.
 // These are optional so the rest of the app still loads if the

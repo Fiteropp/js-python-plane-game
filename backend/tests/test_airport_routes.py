@@ -47,6 +47,7 @@ class AirportRoutesTest(unittest.TestCase):
             CREATE TABLE airport (ident TEXT, name TEXT, latitude_deg REAL, longitude_deg REAL);
             CREATE TABLE playable_airport (airport_ident TEXT, is_active INTEGER);
             CREATE TABLE game (id TEXT, location TEXT, game_time INTEGER, state_version INTEGER, status TEXT);
+            CREATE TABLE delivery (id INTEGER, game_id TEXT, destination_ident TEXT, status TEXT);
             CREATE TABLE plane (game_id TEXT, fuel REAL, fuel_capacity REAL, fuel_burn_per_km REAL,
                                 condition_pct REAL, speed_kmh REAL, status TEXT);
             CREATE TABLE airport_access (game_id TEXT, airport_ident TEXT, is_locked INTEGER,
@@ -91,6 +92,15 @@ class AirportRoutesTest(unittest.TestCase):
         self.assertEqual(route["fuel_required"], 30.2)
         self.assertIn("INSUFFICIENT_FUEL", route["blocked_by"])
         self.assertEqual(self.sql.execute("SELECT fuel FROM plane").fetchone()[0], 1)
+
+    def test_delivery_route_reports_distance_and_airport_exclusions(self):
+        self.sql.execute("INSERT INTO delivery VALUES (1, ?, 'EPWA', 'active')", (GAME_ID,))
+        routes = {route["destination_ident"]: route for route in self.client.get(self.url).json["routes"]}
+        self.assertIn("OUT_OF_RANGE", routes["EPWA"]["blocked_by"])
+        self.assertGreater(routes["EPWA"]["distance_km"], 800)
+        self.sql.execute("DELETE FROM playable_airport WHERE airport_ident = 'EPWA'")
+        routes = {route["destination_ident"]: route for route in self.client.get(self.url).json["routes"]}
+        self.assertIn("AIRPORT_UNAVAILABLE", routes["EPWA"]["blocked_by"])
 
     def test_timed_and_visit_restrictions(self):
         self.sql.execute("INSERT INTO airport_access VALUES (?, 'EETN', 1, 20, NULL, 'Recent departure')", (GAME_ID,))

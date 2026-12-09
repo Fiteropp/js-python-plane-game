@@ -9,7 +9,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
   const historyMode = process.argv.includes("--history");
   const server = http.createServer(async (req, res) => {
     const name = req.url === "/" ? "index.html" : req.url.slice(1);
-    if (!["index.html", "app.js", "game-data.js", "routes.js", "history.js", "styles.css", "world.svg"].includes(name)) return res.writeHead(404).end();
+    if (!["index.html", "app.js", "game-data.js", "routes.js", "airport-jobs.js", "history.js", "styles.css", "world.svg"].includes(name)) return res.writeHead(404).end();
     try {
       res.setHeader("Content-Type", name.endsWith("js") ? "text/javascript" : name.endsWith("css") ? "text/css" : name.endsWith("svg") ? "image/svg+xml" : "text/html");
       res.end(await fs.readFile(path.join(root, name)));
@@ -108,6 +108,13 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
       assert(await page.locator("#history-more").isHidden());
     } else {
       assert.match(await page.locator("#active-delivery").innerText(), /0 min remaining/);
+      assert.equal(await page.locator("#jobs-status-label").innerText(), "No jobs available");
+      await page.evaluate(state => updatePanel(fromServer({
+        ...state, active_delivery: null, delivery_offer_count: 2,
+      })), flight);
+      assert.equal(await page.locator("#jobs-status-label").innerText(), "2 jobs available");
+      assert.equal(await page.locator("#jobs-status-dot").evaluate(dot => dot.classList.contains("inactive")), false);
+      assert.equal(await page.locator("#active-delivery").innerText(), "No active delivery.");
       assert.equal(await page.evaluate(() => localStorage.getItem("plane-survival.pending-game:Pilot")), null);
       await page.reload();
       await page.locator("#play").click();

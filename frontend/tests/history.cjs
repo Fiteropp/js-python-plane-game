@@ -9,7 +9,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
   const historyMode = process.argv.includes("--history");
   const server = http.createServer(async (req, res) => {
     const name = req.url === "/" ? "index.html" : req.url.slice(1);
-    if (!["index.html", "app.js", "game-data.js", "routes.js", "history.js", "styles.css", "world.svg"].includes(name)) return res.writeHead(404).end();
+    if (!["index.html", "app.js", "game-data.js", "routes.js", "airport-jobs.js", "history.js", "styles.css", "world.svg"].includes(name)) return res.writeHead(404).end();
     try {
       res.setHeader("Content-Type", name.endsWith("js") ? "text/javascript" : name.endsWith("css") ? "text/css" : name.endsWith("svg") ? "image/svg+xml" : "text/html");
       res.end(await fs.readFile(path.join(root, name)));

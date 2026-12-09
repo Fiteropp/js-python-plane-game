@@ -227,7 +227,6 @@
           <div class="meter" aria-hidden="true"><span id="fuel-fill"></span></div>
           <p id="fuel-range">Range —</p>
           <p id="fuel-burn">Consumption —</p>
-          <h2>Active delivery</h2><p id="active-delivery" role="status">No active delivery.</p>
         </article>
         <article class="hud-card aircraft-card">
           <div class="card-heading"><h2>Aircraft</h2><button id="view-stats" class="link-button">View stats</button></div>
@@ -241,6 +240,11 @@
           <p id="player-reputation">0 / 100 reputation</p>
           <div class="meter" aria-hidden="true"><span id="reputation-fill"></span></div>
           <div class="balance-row"><span>Balance</span><strong id="player-balance">$0</strong></div>
+        </article>
+        <article class="hud-card delivery-card">
+          <h2>Active Delivery</h2>
+          <p id="active-delivery" role="status">No active delivery.</p>
+          <button type="button" class="btn btn-block" id="show-delivery-destination" hidden>Show destination</button>
         </article>
       </div>
 
@@ -258,6 +262,73 @@
         <div class="overlay-actions">
           <button id="refresh-routes" class="btn" hidden>Retry routes</button>
           <button id="fly" class="btn btn-primary" disabled>Fly</button>
+        </div>
+      </dialog>
+
+      <dialog id="airport-jobs" class="overlay" aria-labelledby="airport-jobs-title">
+        <header class="jobs-header">
+          <h2 id="airport-jobs-title">Airport Jobs</h2>
+          <button type="button" class="jobs-close" data-close="airport-jobs" aria-label="Close Airport Jobs">×</button>
+        </header>
+        <div class="jobs-content">
+          <section class="jobs-detail" aria-label="Job details">
+            <p id="jobs-placeholder">Select a job to view its cargo and reward.</p>
+            <div class="jobs-detail-body" id="jobs-detail-body" hidden>
+              <div class="jobs-summary">
+                <span class="jobs-icon jobs-icon-large" aria-hidden="true"></span>
+                <div>
+                  <h3 id="jobs-detail-title"></h3>
+                  <p id="jobs-detail-route"></p>
+                  <div class="jobs-pills" id="jobs-detail-tags"></div>
+                </div>
+              </div>
+              <div class="jobs-pills jobs-metrics" id="jobs-detail-metrics"></div>
+              <div class="jobs-manifest">
+                <div class="jobs-line"><h4>Cargo manifest</h4><span id="jobs-item-count"></span></div>
+                <ul id="jobs-cargo-items"></ul>
+              </div>
+              <div class="jobs-capacity">
+                <div class="jobs-line"><h4>Cargo after accept</h4><strong id="jobs-cargo-after"></strong></div>
+                <div id="jobs-cargo-meter" aria-hidden="true"></div>
+                <p id="jobs-cargo-hint"></p>
+              </div>
+              <p id="jobs-accept-reason" role="status"></p>
+              <button type="button" id="jobs-accept" aria-describedby="jobs-accept-reason">Accept Job</button>
+            </div>
+          </section>
+          <section class="jobs-board" aria-labelledby="jobs-available-title">
+            <div class="jobs-line"><h3 id="jobs-available-title">Available jobs</h3><span class="jobs-pill" id="jobs-hold"></span></div>
+            <div class="jobs-line jobs-board-meta"><span id="jobs-airport"></span><span id="jobs-count"></span></div>
+            <div class="jobs-offers">
+              <p id="jobs-status" role="status"></p>
+              <ul id="jobs-list"></ul>
+            </div>
+            <footer class="jobs-line"><span id="jobs-refresh-note"></span><button type="button" id="jobs-refresh">Refresh</button></footer>
+          </section>
+        </div>
+      </dialog>
+
+      <dialog id="aircraft-inventory" class="overlay" aria-labelledby="inventory-title">
+        <header class="jobs-header">
+          <h2 id="inventory-title">Aircraft Inventory</h2>
+          <button type="button" class="jobs-close" data-close="aircraft-inventory" aria-label="Close Inventory">×</button>
+        </header>
+        <div class="inventory-content">
+          <section class="inventory-item" aria-label="Cargo item details">
+            <span class="jobs-icon inventory-icon" aria-hidden="true"></span>
+            <h3 id="inventory-item-name">Cargo details</h3>
+            <p id="inventory-item-info">Select an item to see its details.</p>
+            <p id="inventory-item-restriction" hidden>Reserved for the active delivery. Delivery cargo cannot be sold or discarded.</p>
+          </section>
+          <section class="inventory-hold" aria-labelledby="inventory-cargo-title">
+            <div class="jobs-line">
+              <h3 id="inventory-cargo-title">Cargo hold</h3>
+              <span id="inventory-capacity"></span>
+            </div>
+            <div class="meter" aria-hidden="true"><span id="inventory-cargo-fill"></span></div>
+            <p id="inventory-empty">No cargo loaded.</p>
+            <ul id="inventory-cargo"></ul>
+          </section>
         </div>
       </dialog>
 
@@ -420,6 +491,7 @@
   <script src="./app.js"></script>
   <script src="./map.js"></script>
   <script src="./routes.js"></script>
+  <script src="./airport-jobs.js"></script>
   <script src="./history.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

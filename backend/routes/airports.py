@@ -6,7 +6,7 @@ from flask import Blueprint
 from extensions import get_db
 from routes.games import _authorize_game
 from services.actions import ActionError
-from services.flights import airport_locked, flight_estimate
+from services.flights import MAX_FLIGHT_DISTANCE_KM, MIN_FLIGHT_DISTANCE_KM, airport_locked, flight_estimate
 from services.restrictions import read_airport_access
 
 airports_bp = Blueprint("airports", __name__)
@@ -50,14 +50,27 @@ def routes(game_id):
             cursor.execute("""
                 SELECT g.location, g.game_time, g.state_version, g.status,
                        p.fuel, p.fuel_capacity, p.fuel_burn_per_km,
-                       p.condition_pct, p.speed_kmh, p.status AS plane_status
+                       p.condition_pct, p.speed_kmh, p.status AS plane_status,
+                       (SELECT d.destination_ident FROM delivery d
+                        WHERE d.game_id = g.id AND d.status = 'active'
+                        ORDER BY d.id DESC LIMIT 1) AS delivery_destination
                 FROM game g JOIN plane p ON p.game_id = g.id
                 WHERE g.id = %s
             """, (game_id,))
             game = cursor.fetchone()
             if game is None:
                 return {"error": "Game session not found."}, 404
-            rows = read_airports(cursor)
+            rows = list(read_airports(cursor))
+            objective = game.get("delivery_destination")
+            if objective and not any(row["ident"] == objective for row in rows):
+                cursor.execute("""
+                    SELECT ident, name, latitude_deg, longitude_deg, 0 AS is_active
+                    FROM airport WHERE ident = %s
+                      AND latitude_deg BETWEEN -90 AND 90 AND longitude_deg BETWEEN -180 AND 180
+                """, (objective,))
+                destination = cursor.fetchone()
+                if destination:
+                    rows.append(destination)
             access = read_airport_access(cursor, game_id)
             cursor.execute("SELECT COALESCE(MAX(sequence_no), 0) AS visit_seq FROM airport_visit WHERE game_id = %s", (game_id,))
             visit_seq = cursor.fetchone()["visit_seq"]
@@ -71,10 +84,10 @@ def routes(game_id):
                 continue
             estimate = flight_estimate(origin, airport, game)
             distance = estimate["distance_km"]
-            if distance > 800:
+            if distance > MAX_FLIGHT_DISTANCE_KM and airport["ident"] != objective:
                 continue
             blocked = []
-            if distance < 50:
+            if not MIN_FLIGHT_DISTANCE_KM <= distance <= MAX_FLIGHT_DISTANCE_KM:
                 blocked.append("OUT_OF_RANGE")
             if not airport["is_active"]:
                 blocked.append("AIRPORT_UNAVAILABLE")

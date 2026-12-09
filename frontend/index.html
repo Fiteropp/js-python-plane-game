@@ -29,7 +29,7 @@
             <svg class="row-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="9" width="2.5" height="5" rx=".6"/><rect x="6.75" y="5" width="2.5" height="9" rx=".6"/><rect x="11.5" y="2" width="2.5" height="12" rx=".6"/></svg>
             Leaderboards <span>›</span>
           </button>
-          <button disabled>
+          <button id="open-settings" type="button">
             <svg class="row-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 4h5M11 4h3M2 12h3M9 12h5"/><circle cx="9" cy="4" r="2"/><circle cx="7" cy="12" r="2"/></svg>
             Settings <span>›</span>
           </button>
@@ -121,6 +121,25 @@
         <button id="recovery-continue" class="blue recovery-continue" type="button">Continue to Game</button>
       </div>
     </dialog>
+
+<section id="settings" hidden>
+  <div class="settings-panel">
+    <h2>Settings</h2>
+    <p class="settings-description">Customize your game experience.</p>
+
+    <div class="settings-card">
+      <label for="language-select">Language</label>
+      <select id="language-select">
+        <option value="en">English</option>
+        <option value="fi">Suomi</option>
+      </select>
+    </div>
+
+    <button id="settings-back" class="blue" type="button">
+      Back
+    </button>
+  </div>
+</section>
 
     <section id="game" hidden aria-label="Game screen">
       <div class="game-map">
@@ -272,6 +291,7 @@
       <dialog id="menu" class="overlay menu-overlay" aria-label="Game menu">
         <button id="resume" class="btn btn-primary">Resume</button>
         <button id="open-flights" class="btn">Flight destinations</button>
+        <button id="pause-settings" class="btn">Settings</button>
         <button id="main-menu" class="btn">Main menu</button>
       </dialog>
     </section>

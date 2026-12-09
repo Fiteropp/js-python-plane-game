@@ -24,14 +24,16 @@ const screenFocus = {
   home: "play",
   start: "back",
   claim: "username",
-  game: "pause"
+  game: "pause",
+  settings: "language-select"
 };
 
 const screenLabels = {
   home: "Plane Survival",
   start: "Start Game",
   claim: "Claim Username",
-  game: "Plane Survival"
+  game: "Plane Survival",
+  settings: "Settings"
 };
 
 let saved = null;
@@ -40,6 +42,27 @@ let events = [];
 let pendingNewFlight = false;
 let usernameCheckTimer = null;
 let tradeType = "buy";
+// SETTINGS
+let screenBeforeSettings = "home";
+const LANGUAGE_STORAGE_KEY = "plane-survival-language";
+
+function readLanguagePreference() {
+  try {
+    return localStorage.getItem(LANGUAGE_STORAGE_KEY) === "fi" ? "fi" : "en";
+  } catch {
+    return "en";
+  }
+}
+
+function saveLanguagePreference(language) {
+  try {
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+  } catch {
+    // Settings still work for this session if storage is unavailable.
+  }
+}
+
+let currentLanguage = readLanguagePreference();
 
  
 // GAME HELPERS
@@ -90,7 +113,7 @@ function placeName(flight) {
  
 
 function showScreen(name) {
-  for (const id of ["home", "start", "claim", "game"]) {
+  for (const id of ["home", "start", "claim", "game", "settings"]) {
     const section = byId(id);
     if (section) section.hidden = id !== name;
   }
@@ -99,12 +122,33 @@ function showScreen(name) {
   if (bar) bar.hidden = name === "game";
 
   const back = byId("back");
-  if (back) back.hidden = name !== "start" && name !== "claim";
+  if (back) {
+    back.hidden = name !== "start" && name !== "claim";
+  }
 
   display("caption", screenLabels[name] || "Plane Survival");
 
   const target = byId(screenFocus[name]);
   if (target && !target.disabled) target.focus();
+}
+function openSettings() {
+  const visibleScreen = ["home", "start", "claim", "game"]
+    .find(id => !byId(id)?.hidden);
+
+  screenBeforeSettings = visibleScreen || "home";
+
+  const menu = byId("menu");
+  if (menu?.open) menu.close();
+
+  const languageSelect = byId("language-select");
+  if (languageSelect) languageSelect.value = currentLanguage;
+
+  document.documentElement.lang = currentLanguage;
+  showScreen("settings");
+}
+
+function closeSettings() {
+  showScreen(screenBeforeSettings);
 }
 
 function renderPilot() {
@@ -1103,7 +1147,22 @@ function signOut() {
  
 // EVENT HANDLERS
  
+byId("open-settings")?.addEventListener("click", openSettings);
+byId("pause-settings")?.addEventListener("click", openSettings);
+byId("settings-back")?.addEventListener("click", closeSettings);
 
+const languageSelect = byId("language-select");
+
+if (languageSelect) {
+  languageSelect.value = currentLanguage;
+  document.documentElement.lang = currentLanguage;
+
+  languageSelect.addEventListener("change", () => {
+    currentLanguage = languageSelect.value === "fi" ? "fi" : "en";
+    saveLanguagePreference(currentLanguage);
+    document.documentElement.lang = currentLanguage;
+  });
+}
 byId("play").onclick = showStart;
 
 byId("back").onclick = () => {

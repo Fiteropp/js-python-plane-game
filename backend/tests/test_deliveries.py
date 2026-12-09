@@ -17,6 +17,7 @@ class DeliveryOfferTests(GameTestCase):
             with connection.cursor() as cursor:
                 cursor.execute("""
                     INSERT INTO airport VALUES
+                    ('EEEI', 'Ämari', 59.26029968261719, 24.208499908447266),
                     ('ESSA', 'Stockholm', 59.6519, 17.9186),
                     ('EVRA', 'Riga', 56.9236, 23.9711),
                     ('EFTU', 'Turku', 60.5141, 22.2628),
@@ -65,7 +66,7 @@ class DeliveryOfferTests(GameTestCase):
             route = by_airport[offer["destination"]]
             distance = Decimal(str(route["distance_km"]))
             reward = (250 + Decimal("1.5") * distance).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            self.assertTrue(50 <= distance <= 800)
+            self.assertLessEqual(distance, 800)
             self.assertEqual(offer["reward_money"], float(reward))
             self.assertEqual(offer["reward_reputation"], 10)
             self.assertEqual(offer["time_limit"], route["flight_minutes"] + 60)
@@ -115,8 +116,59 @@ class DeliveryOfferTests(GameTestCase):
         self.assertEqual(self.sql("SELECT DISTINCT status FROM delivery WHERE game_id = %s", (self.game_id,)),
                          [{"status": "offered"}])
 
-    def test_concurrent_accepts_and_replay_leave_one_active_delivery(self):
+    def test_tallinn_to_amari_is_an_offer_and_a_legal_flight(self):
+        response = self.command("fly", {"destination_ident": "EETN"})
+        self.assertEqual(response.status_code, 200, response.json)
+        offer = next(offer for offer in self.offers() if offer["destination"] == "EEEI")
+        route = next(route for route in self.client.get(f"/api/v1/games/{self.game_id}/routes").json["routes"]
+                     if route["destination_ident"] == "EEEI")
+        self.assertEqual(route["distance_km"], 39.28)
+        self.assertEqual(route["blocked_by"], [])
+        self.assertEqual(offer["time_limit"], route["flight_minutes"] + 60)
+        self.assertEqual(self.command("fly", {"destination_ident": "EEEI"}, version=2).status_code, 200)
+
+    def test_three_accepts_preserve_offers_manifests_rewards_and_deadlines(self):
         offers = self.offers()
+        expected_slots = 0
+        by_id = {}
+        version = 1
+        for index, offer in enumerate(offers):
+            if index:
+                wait = self.command("wait", {"minutes": index}, version=version)
+                self.assertEqual(wait.status_code, 200)
+                version += 1
+            response = self.command("accept_delivery", {"delivery_id": offer["id"]}, version=version)
+            self.assertEqual(response.status_code, 200, response.json)
+            state = response.json["state"]
+            version = state["state_version"]
+            delivery = next(row for row in state["active_deliveries"] if row["id"] == offer["id"])
+            self.assertEqual(delivery["reward_money"], offer["reward_money"])
+            self.assertEqual(delivery["accepted_at_game_time"], state["game_time"])
+            self.assertEqual(delivery["deadline_game_time"], state["game_time"] + offer["time_limit"])
+            by_id[offer["id"]] = delivery
+            self.assertEqual({row["id"]: row for row in state["active_deliveries"]}, by_id)
+            board = self.client.get(f"/api/v1/games/{self.game_id}/deliveries").json
+            self.assertTrue({row["id"] for row in offers[index + 1:]} <= {row["id"] for row in board["offers"]})
+            self.assertGreater(state["delivery_offer_count"], 0)
+            expected_slots += sum(item["quantity"] * item["cargo_size"] for item in offer["cargo"])
+            self.assertEqual(state["cargo"]["occupied_slots"], expected_slots)
+            self.assertEqual(board["cargo_available"], board["cargo_capacity"] - expected_slots)
+        self.assertEqual(self.state()["active_deliveries"], state["active_deliveries"])
+        self.assertEqual({item["delivery_id"] for item in state["cargo"]["items"]}, set(by_id))
+        self.assertEqual(len(state["cargo"]["items"]), 3)
+        duplicate = self.command("accept_delivery", {"delivery_id": offers[0]["id"]}, version=version)
+        self.assertEqual(duplicate.json["code"], "DELIVERY_UNAVAILABLE")
+
+    def test_concurrent_accepts_cannot_exceed_combined_capacity(self):
+        offers = self.offers()
+        self.sql("""
+            INSERT INTO plane_inventory (plane_id, item_id, quantity)
+            SELECT d.plane_id, di.item_id, 1 FROM delivery d JOIN delivery_item di ON di.delivery_id = d.id
+            WHERE d.id = %s
+        """, (offers[0]["id"],))
+        sizes = [sum(item["quantity"] * item["cargo_size"] for item in offer["cargo"]) for offer in offers[:2]]
+        capacity = sizes[0] + max(sizes)
+        self.sql("UPDATE plane SET cargo_capacity = %s WHERE game_id = %s", (capacity, self.game_id))
         barrier = Barrier(2, timeout=10)
 
         def accept(offer):
@@ -133,24 +185,20 @@ class DeliveryOfferTests(GameTestCase):
         offer = next(offer for offer in offers if offer["id"] == active["id"])
         self.assertEqual(active["accepted_at_game_time"], 0)
         self.assertEqual(active["deadline_game_time"], offer["time_limit"])
-        self.assertEqual(winner["state"]["delivery_offer_count"], 0)
-        self.assertEqual(self.state()["active_delivery"], active)
+        self.assertEqual(self.state()["active_deliveries"], [active])
         cargo = winner["state"]["cargo"]
-        self.assertEqual(cargo["items"], [{**item, "source": "delivery"} for item in offer["cargo"]])
         slots = sum(item["quantity"] * item["cargo_size"] for item in offer["cargo"])
-        self.assertEqual(cargo["occupied_slots"], slots)
+        self.assertEqual(cargo["occupied_slots"], slots + sizes[0])
+        self.assertLessEqual(cargo["occupied_slots"], capacity)
         self.assertEqual(self.state()["cargo"], cargo)
-        self.assertEqual(self.sql("""
-            SELECT pi.item_id FROM plane_inventory pi JOIN plane p ON p.id = pi.plane_id
-            WHERE p.game_id = %s
-        """, (self.game_id,)), ())
+        self.assertEqual([(item["source"], item["delivery_id"]) for item in cargo["items"]],
+                         [("delivery", offer["id"]), ("inventory", None)])
         board = self.client.get(f"/api/v1/games/{self.game_id}/deliveries").json
-        self.assertEqual(board["cargo_available"], board["cargo_capacity"] - slots)
-        self.assertEqual(self.offers(), [])
-        other = next(candidate for candidate in offers if candidate["id"] != offer["id"])
+        self.assertEqual(board["cargo_available"], capacity - slots - sizes[0])
+        other = next(candidate for candidate in offers[:2] if candidate["id"] != offer["id"])
         second = self.command("accept_delivery", {"delivery_id": other["id"]}, version=2)
-        self.assertEqual(second.json["code"], "ACTIVE_DELIVERY_EXISTS")
+        self.assertEqual(second.json["code"], "DELIVERY_CARGO_CAPACITY")
         replay = self.command("accept_delivery", {"delivery_id": offer["id"]}, command_id="accept_" + offer["id"])
         self.assertEqual(replay.json, winner)
-        statuses = self.sql("SELECT status FROM delivery WHERE game_id = %s ORDER BY status", (self.game_id,))
-        self.assertEqual([row["status"] for row in statuses], ["active", "expired", "expired"])
+        statuses = self.sql("SELECT status FROM delivery WHERE game_id = %s AND status = 'active'", (self.game_id,))
+        self.assertEqual(statuses, [{"status": "active"}])

@@ -52,7 +52,7 @@
     if (!offer) return;
 
     const job = describe(offer);
-    const used = board.cargo_capacity - board.cargo_available;
+    const used = board.cargo_occupied ?? board.cargo_capacity - board.cargo_available;
     const after = used + job.slots;
     const free = board.cargo_capacity - after;
     const reason = !job.items ? "This offer has no cargo manifest."
@@ -102,14 +102,13 @@
     refresh.disabled = loading || accepting || saved?.source !== "server";
     close.disabled = accepting;
     list.setAttribute("aria-busy", String(loading));
-    display("jobs-status", loading ? "Loading delivery offers…" : loadError ||
-      (board?.has_active_delivery ? "You already have an active delivery." :
-        offers.length ? "" : "No delivery jobs are available at this airport."));
+    display("jobs-status", loading ? "Loading delivery offers…" :
+      loadError || (offers.length ? "" : "No delivery jobs are available at this airport."));
     const expires = offers.length ? Math.min(...offers.map(offer => offer.expires_at_game_time)) : null;
     const timeToRefresh = expires == null ? "" : duration(Math.max(0, expires - board.game_time));
     display("jobs-airport", board ? board.airport.name + " (" + board.airport.ident + ")" +
       (timeToRefresh ? " · offers refresh in " + timeToRefresh : "") : "");
-    display("jobs-hold", board ? "Cargo " + format(board.cargo_capacity - board.cargo_available) +
+    display("jobs-hold", board ? "Cargo " + format(board.cargo_occupied ?? board.cargo_capacity - board.cargo_available) +
       " / " + format(board.cargo_capacity) : "");
     display("jobs-count", board ? itemCount(offers.length, "offer") : "");
     display("jobs-refresh-note", timeToRefresh ? "New offers in " + timeToRefresh : "");
@@ -144,8 +143,8 @@
     drawDetail(offers.find(offer => offer.id === selectedId));
   }
 
-  async function loadOffers() {
-    if (loading || accepting) return;
+  async function loadOffers({ afterAccept = false } = {}) {
+    if (loading || (accepting && !afterAccept)) return;
     if (saved?.source !== "server") {
       loadError = "Delivery jobs require a server flight.";
       render();
@@ -159,7 +158,7 @@
     try {
       board = await apiRequest("/api/v1/games/" + encodeURIComponent(flight.id) + "/deliveries", { cache: "no-store" });
       if (!board.offers.some(offer => offer.id === selectedId)) selectedId = board.offers[0]?.id;
-      updateJobsStatus({ delivery_offer_count: board.offers.length, active_delivery: board.has_active_delivery });
+      updateJobsStatus({ delivery_offer_count: board.offers.length });
     } catch (error) {
       loadError = "Could not load delivery offers. " + error.message;
     } finally {
@@ -196,8 +195,7 @@
       saved = next;
       updatePanel(next.flight);
       window.MapApp?.setFlight(next.flight);
-      await loadRoutes();
-      dialog.close();
+      await Promise.all([loadRoutes(), loadOffers({ afterAccept: true })]);
     } catch (error) {
       if (error.status && error.status < 500) pendingCommand = null;
       if (error.status === 409) {

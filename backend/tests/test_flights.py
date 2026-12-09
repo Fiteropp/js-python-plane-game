@@ -150,10 +150,9 @@ class FlightTests(GameTestCase):
         self.rejected("AIRPORT_UNAVAILABLE", 422)
 
     def test_range_boundaries(self):
-        for distance in (49.99, 800.01):
-            with self.subTest(distance=distance), patch("flight_fuel_calc.flight_distance.Calculate_dist.dist", return_value=distance):
-                self.rejected("ROUTE_UNAVAILABLE", 422)
-        for distance in (50, 800):
+        with patch("flight_fuel_calc.flight_distance.Calculate_dist.dist", return_value=800.01):
+            self.rejected("ROUTE_UNAVAILABLE", 422)
+        for distance in (0.01, 800):
             with self.subTest(distance=distance), patch("flight_fuel_calc.flight_distance.Calculate_dist.dist", return_value=distance):
                 response = self.client.post(self.url, json=self.command)
                 self.assertEqual(response.status_code, 200, response.json)
@@ -212,6 +211,7 @@ class FlightTests(GameTestCase):
         self.assertEqual(state["money"], self.initial["money"])
         self.assertEqual(state["reputation"], self.initial["reputation"])
         self.assertIsNone(state["active_delivery"])
+        self.assertEqual(state["active_deliveries"], [])
         self.assertEqual(self.sql("SELECT end_reason FROM game WHERE id = %s", (self.game_id,))[0]["end_reason"], "aircraft_destroyed")
         self.assertEqual(self.sql("SELECT status FROM plane WHERE game_id = %s", (self.game_id,))[0]["status"], "destroyed")
         self.assertEqual(self.sql("SELECT status FROM delivery WHERE game_id = %s", (self.game_id,))[0]["status"], "failed")

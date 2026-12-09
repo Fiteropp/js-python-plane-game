@@ -114,7 +114,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
       await page.locator("#continue").click();
       await page.locator("#game").waitFor();
       assert.match(await page.locator("#active-delivery").innerText(), /Payment \$400/);
-      assert.deepEqual(await page.evaluate(() => saved.flight.active_delivery), flight.active_delivery);
+      assert.deepEqual(await page.evaluate(() => saved.flight.active_deliveries), [flight.active_delivery]);
       const cached = await page.evaluate(() => JSON.parse(localStorage.getItem("plane-survival.recent-flight")).flight);
       await page.locator("#pause").click();
       await page.locator("#main-menu").click();

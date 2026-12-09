@@ -16,7 +16,7 @@ from services.actions import (
 )
 from services.deliveries import (
     OFFER_SCOPE, OFFER_VALIDITY, accept_delivery, count_offers, offer_scope, refresh_offers,
-    occupied_cargo_slots, read_cargo, remaining_cargo_capacity,
+    occupied_cargo_slots, read_cargo,
 )
 from services.flights import fly, airport_locked, flight_estimate
 from services.restrictions import read_airport_access
@@ -81,13 +81,30 @@ def _session_state(cursor, game_id):
         JOIN airport destination ON destination.ident = d.destination_ident
         WHERE d.game_id = %s AND d.status = 'active'
         ORDER BY d.id DESC
-        LIMIT 1
         """,
         (game_id,),
     )
-    delivery = cursor.fetchone()
+    deliveries = cursor.fetchall()
     cargo = read_cargo(cursor, game["plane_id"])
-    offer_count = count_offers(cursor, game) if delivery is None and game["status"] == "active" else 0
+    offer_count = count_offers(cursor, game) if game["status"] == "active" else 0
+    active_deliveries = [
+        {
+            "id": str(delivery["id"]),
+            "origin": delivery["origin_ident"],
+            "origin_name": delivery["origin_name"],
+            "destination": delivery["destination_ident"],
+            "destination_name": delivery["destination_name"],
+            "destination_latitude_deg": delivery["latitude_deg"],
+            "destination_longitude_deg": delivery["longitude_deg"],
+            "status": delivery["status"],
+            "reward_money": float(delivery["reward_money"]),
+            "reward_reputation": delivery["reward_reputation"],
+            "deadline_game_time": delivery["deadline_game_time"],
+            "penalty_applied": bool(delivery["penalty_applied"]),
+            "accepted_at_game_time": delivery["accepted_at_game_time"],
+        }
+        for delivery in deliveries
+    ]
 
     airport_access = read_airport_access(cursor, game_id).values()
     cursor.execute("SELECT COALESCE(MAX(sequence_no), 0) AS sequence_no FROM airport_visit WHERE game_id = %s", (game_id,))
@@ -140,25 +157,8 @@ def _session_state(cursor, game_id):
         },
         "delivery_offer_count": offer_count,
         "cargo": {"items": cargo, "occupied_slots": occupied_cargo_slots(cargo)},
-        "active_delivery": (
-            {
-                "id": str(delivery["id"]),
-                "origin": delivery["origin_ident"],
-                "origin_name": delivery["origin_name"],
-                "destination": delivery["destination_ident"],
-                "destination_name": delivery["destination_name"],
-                "destination_latitude_deg": delivery["latitude_deg"],
-                "destination_longitude_deg": delivery["longitude_deg"],
-                "status": delivery["status"],
-                "reward_money": float(delivery["reward_money"]),
-                "reward_reputation": delivery["reward_reputation"],
-                "deadline_game_time": delivery["deadline_game_time"],
-                "penalty_applied": bool(delivery["penalty_applied"]),
-                "accepted_at_game_time": delivery["accepted_at_game_time"],
-            }
-            if delivery
-            else None
-        ),
+        "active_deliveries": active_deliveries,
+        "active_delivery": active_deliveries[0] if active_deliveries else None,
         "airport_access": [
             {
                 "airport_ident": row["airport_ident"],
@@ -873,15 +873,8 @@ def get_deliveries(game_id):
             if game is None:
                 return jsonify({"error": "game session not found"}), 404
 
-            cargo_available = remaining_cargo_capacity(cursor, {
-                "id": game["plane_id"], "cargo_capacity": game["cargo_capacity"],
-            })
-
-            cursor.execute(
-                "SELECT id FROM delivery WHERE game_id = %s AND status = 'active' LIMIT 1",
-                (canonical_id,),
-            )
-            has_active_delivery = cursor.fetchone() is not None
+            cargo_occupied = occupied_cargo_slots(read_cargo(cursor, game["plane_id"]))
+            cargo_available = max(0, game["cargo_capacity"] - cargo_occupied)
 
             cursor.execute(
                 f"""
@@ -902,7 +895,7 @@ def get_deliveries(game_id):
                 """,
                 offer_scope(game),
             )
-            rows = cursor.fetchall() if game["status"] == "active" and not has_active_delivery else []
+            rows = cursor.fetchall() if game["status"] == "active" else []
 
         offers = {}
         for row in rows:
@@ -951,7 +944,7 @@ def get_deliveries(game_id):
             "state_version": game["state_version"],
             "cargo_capacity": game["cargo_capacity"],
             "cargo_available": cargo_available,
-            "has_active_delivery": has_active_delivery,
+            "cargo_occupied": cargo_occupied,
             "offers": list(offers.values()),
         })
     except ActionError as error:

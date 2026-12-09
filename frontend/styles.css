@@ -751,7 +751,17 @@ small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12
 #active-delivery { overflow-wrap: anywhere; }
 .hud-card.delivery-card { height: auto; min-height: 156px; }
 .delivery-card #show-delivery-destination { margin-top: 8px; }
-.delivery-card #active-delivery.delivery-overdue { color: #a93600; }
+.delivery-card #view-active-deliveries { margin-top: 6px; align-self: flex-start; }
+#delivery-count {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+#active-deliveries-dialog { max-height: calc(100dvh - 32px); }
+#active-deliveries-list, #route-deliveries { list-style: none; margin: 0; padding: 0; }
+#active-deliveries-list li + li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color); }
+#active-deliveries-list button { margin-top: 6px; }
+#route-deliveries { margin: 8px 0; color: var(--text-secondary); font-size: 12px; }
 
 .delivery-destination-marker {
   display: grid;
@@ -770,6 +780,18 @@ small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12
   border: 1.5px solid white;
   border-radius: 2px;
   background: linear-gradient(white, white) center top / 4px 5px no-repeat;
+}
+.delivery-marker-count {
+  position: absolute;
+  top: -5px;
+  right: -7px;
+  padding: 1px 5px;
+  border: 1px solid white;
+  border-radius: 12px;
+  background: #a93600;
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
 }
 #recent-actions { min-height: 0; overflow-y: auto; flex: 1; }
 #recent-actions li { height: auto; padding: 4px 0; overflow-wrap: anywhere; }

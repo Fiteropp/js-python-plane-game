@@ -45,7 +45,7 @@ function buildRoute(origin, destination, flight) {
   const km = distanceKm(origin, destination);
   const burn = burnRate(flight);
   const blocked = [];
-  if (km < 50 || km > 800) blocked.push("OUT_OF_RANGE");
+  if (km > 800) blocked.push("OUT_OF_RANGE");
   const speed = Number(flight.speed_kmh) > 0 ? Number(flight.speed_kmh) : 220;
   const effectiveSpeed = speed * (Number(flight.aircraft_condition) < 50 ? 0.8 : 1);
   return {
@@ -68,7 +68,7 @@ async function localRoutes(flight) {
   return airports
     .filter(airport => airport.ident !== origin.ident && isActiveAirport(airport))
     .map(airport => buildRoute(origin, airport, flight))
-    .filter(route => route.distance_km >= 50 && route.distance_km <= 800 && route.fuel_required <= fuel)
+    .filter(route => route.distance_km <= 800 && route.fuel_required <= fuel)
     .sort((a, b) => a.distance_km - b.distance_km);
 }
 
@@ -78,7 +78,7 @@ function restrictions(route) {
   if (saved.flight.status !== "active") reasons.push("Game has ended");
   if (Number(saved.flight.aircraft_condition) <= 0) reasons.push("Aircraft destroyed");
   if (route.blocked_by.includes("OUT_OF_RANGE")) {
-    reasons.push(route.distance_km < 50 ? "Too close to fly (50 km minimum)." : "Too far to fly direct (800 km maximum).");
+    reasons.push("Too far to fly direct (800 km maximum).");
   }
   if (route.blocked_by.includes("AIRPORT_LOCKED")) {
     let reason = route.lock_reason || "Airport restricted";
@@ -100,7 +100,7 @@ function restrictions(route) {
 }
 
 function viaRoute(origin, destination, maxLegKm) {
-  if (!(maxLegKm > 50)) return null;
+  if (!(maxLegKm > 0)) return null;
   const airports = window.MapApp?.getAirports() || [];
   const code = ident => window.MapApp?.airportCode(ident) || ident;
   let current = origin;
@@ -125,9 +125,9 @@ function viaRoute(origin, destination, maxLegKm) {
       if (!isActiveAirport(airport) || window.MapApp?.isAirportLocked(airport.ident) ||
           visited.has(airport.ident) || airport.ident === destination.ident) continue;
       const leg = distanceKm(current, airport);
-      if (leg < 25 || leg > maxLegKm) continue;
+      if (leg > maxLegKm) continue;
       const rest = distanceKm(airport, destination);
-      if (rest >= remaining - 5) continue;
+      if (rest >= remaining) continue;
       const score = rest + leg * 0.1;
       if (!best || score < best.score) best = { airport, leg, rest, score };
     }
@@ -175,9 +175,6 @@ function airportFlightInfo(ident) {
   } else if (map.isAirportLocked(ident)) {
     flyable = false;
     note = "This airport is locked for now.";
-  } else if (route.distance_km < 50) {
-    flyable = false;
-    note = "Too close to fly (50 km minimum).";
   } else if (tooFar) {
     flyable = false;
     note = "Beyond the aircraft's direct range (" + format(fullRange) + " km).";
@@ -261,7 +258,7 @@ function hideInflight() {
 }
 
 function updateJobsStatus(flight) {
-  const available = flight?.active_delivery ? 0 : (flight?.delivery_offer_count ?? 0);
+  const available = flight?.delivery_offer_count ?? 0;
   display("jobs-status-label", available
     ? available + " job" + (available === 1 ? "" : "s") + " available"
     : "No jobs available");
@@ -276,6 +273,7 @@ function renderRouteDetails() {
   const details = byId("route-details");
   const restrictionsList = byId("restrictions");
   restrictionsList.replaceChildren();
+  renderRouteDeliveries(route?.destination_ident);
 
   if (!route) {
     flyButton.disabled = true;
@@ -309,9 +307,22 @@ function renderRouteDetails() {
   }
 }
 
+function renderRouteDeliveries(ident) {
+  const list = byId("route-deliveries");
+  const deliveries = flightDeliveries(saved?.flight).filter(delivery => delivery.destination === ident);
+  list.replaceChildren(...deliveries.map(delivery => {
+    const row = document.createElement("li");
+    row.textContent = "Delivery #" + delivery.id + " · " + deliverySummary(delivery, saved.flight.game_time);
+    return row;
+  }));
+  list.hidden = deliveries.length === 0;
+}
+
 function openFlightDialog(ident) {
   if (ident && ident === saved?.flight.location.ident) {
-    showInfo("Flight plan · " + ident, "You are already at this airport.");
+    const deliveries = flightDeliveries(saved.flight).filter(delivery => delivery.destination === ident);
+    const details = deliveries.map(delivery => deliverySummary(delivery, saved.flight.game_time));
+    showInfo("Flight plan · " + ident, ["You are already at this airport.", ...details].join("\n"));
     return;
   }
   if (!ident && !destinations.length) {
@@ -342,6 +353,7 @@ async function loadRoutes() {
   byId("fly").disabled = true;
   byId("refresh-routes").hidden = true;
   byId("restrictions").replaceChildren();
+  renderRouteDeliveries(requestedDestination);
   display("route-details", "Loading destinations…");
   try {
     let routes;

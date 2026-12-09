@@ -242,9 +242,10 @@
           <div class="balance-row"><span>Balance</span><strong id="player-balance">$0</strong></div>
         </article>
         <article class="hud-card delivery-card">
-          <h2>Active Delivery</h2>
-          <p id="active-delivery" role="status">No active delivery.</p>
+          <div class="card-heading"><h2>Active Deliveries</h2><span id="delivery-count" hidden></span></div>
+          <p id="active-delivery" role="status">No active deliveries.</p>
           <button type="button" class="btn btn-block" id="show-delivery-destination" hidden>Show destination</button>
+          <button type="button" class="link-button" id="view-active-deliveries" hidden>View all deliveries</button>
         </article>
       </div>
 
@@ -257,6 +258,7 @@
           <label for="destination">Destination airport</label>
           <select id="destination"></select>
           <p id="route-details" role="status"></p>
+          <ul id="route-deliveries" aria-label="Deliveries to this airport" hidden></ul>
           <ul id="restrictions" aria-label="Unavailable destinations"></ul>
         </div>
         <div class="overlay-actions">
@@ -306,6 +308,14 @@
             <footer class="jobs-line"><span id="jobs-refresh-note"></span><button type="button" id="jobs-refresh">Refresh</button></footer>
           </section>
         </div>
+      </dialog>
+
+      <dialog id="active-deliveries-dialog" class="overlay" aria-labelledby="active-deliveries-title">
+        <header class="overlay-header">
+          <h2 id="active-deliveries-title">Active Deliveries</h2>
+          <button type="button" class="icon-button" data-close="active-deliveries-dialog" aria-label="Close Active Deliveries">×</button>
+        </header>
+        <div class="overlay-body"><ul id="active-deliveries-list"></ul></div>
       </dialog>
 
       <dialog id="aircraft-inventory" class="overlay" aria-labelledby="inventory-title">

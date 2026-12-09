@@ -79,7 +79,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
       return route.fulfill({ json: {
         airport: { ident: "EFHK", name: "Helsinki Vantaa" }, game_time: 0,
         state_version: 2, cargo_capacity: 250, cargo_available: 1,
-        has_active_delivery: false, offers: jobsReads === 2 ? [] : [{
+        offers: jobsReads === 2 ? [] : [{
           id: "1", origin: "EFHK", destination: "EETN", distance_km: 101, difficulty: "easy",
           expires_at_game_time: 120, time_limit: 118, reward_money: 350, reward_reputation: 1,
           total_weight_kg: 4, cargo: [{ name: "Cargo", quantity: 2, weight_kg: 2, cargo_size: 1 }]

@@ -3,7 +3,7 @@ from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 from random import choices
 
 from services.actions import ActionError
-from services.flights import MAX_FLIGHT_DISTANCE_KM, MIN_FLIGHT_DISTANCE_KM, airport_locked, flight_estimate
+from services.flights import MAX_FLIGHT_DISTANCE_KM, airport_locked, flight_estimate
 from services.restrictions import read_airport_access
 
 
@@ -28,20 +28,24 @@ def count_offers(cursor, game):
 
 
 def read_cargo(cursor, plane_id):
-    """Read ordinary inventory and the active manifest without copying cargo."""
+    """Read ordinary inventory and active manifests without copying cargo."""
     cursor.execute("""
-        SELECT i.name, i.weight_kg, i.cargo_size, pi.quantity, 'inventory' AS source
+        SELECT i.name, i.weight_kg, i.cargo_size, pi.quantity, 'inventory' AS source,
+               NULL AS delivery_id, NULL AS destination, NULL AS destination_name
         FROM plane_inventory pi JOIN item i ON i.id = pi.item_id
         WHERE pi.plane_id = %s
         UNION ALL
-        SELECT i.name, i.weight_kg, i.cargo_size, di.quantity, 'delivery' AS source
+        SELECT i.name, i.weight_kg, i.cargo_size, di.quantity, 'delivery' AS source,
+               d.id, d.destination_ident, a.name
         FROM delivery d JOIN delivery_item di ON di.delivery_id = d.id
         JOIN item i ON i.id = di.item_id
+        JOIN airport a ON a.ident = d.destination_ident
         WHERE d.plane_id = %s AND d.status = 'active'
-        ORDER BY source, name
+        ORDER BY source, delivery_id, name
     """, (plane_id, plane_id))
     return [
-        {**row, "weight_kg": float(row["weight_kg"])}
+        {**row, "weight_kg": float(row["weight_kg"]),
+         "delivery_id": str(row["delivery_id"]) if row["delivery_id"] is not None else None}
         for row in cursor.fetchall()
     ]
 
@@ -60,9 +64,8 @@ def refresh_offers(cursor, game_id):
     game = cursor.fetchone()
     cursor.execute("SELECT * FROM plane WHERE game_id = %s FOR UPDATE", (game_id,))
     plane = cursor.fetchone()
-    cursor.execute("SELECT id FROM delivery WHERE game_id = %s AND status = 'active' LIMIT 1", (game_id,))
     can_offer = (
-        cursor.fetchone() is None and game["status"] == "active" and plane is not None
+        game["status"] == "active" and plane is not None
         and plane["status"] == "active" and plane["condition_pct"] > 0 and plane["speed_kmh"] > 0
     )
     cursor.execute("""
@@ -112,7 +115,7 @@ def refresh_offers(cursor, game_id):
             continue
         estimate = flight_estimate(origin, destination, plane)
         distance = estimate["distance_km"]
-        if not MIN_FLIGHT_DISTANCE_KM <= distance <= MAX_FLIGHT_DISTANCE_KM or estimate["would_destroy"]:
+        if distance > MAX_FLIGHT_DISTANCE_KM or estimate["would_destroy"]:
             continue
         needed = max(0, Decimal(str(estimate["fuel_required"])) - plane["fuel"])
         litres = Decimal(needed).to_integral_value(rounding=ROUND_CEILING)
@@ -146,10 +149,6 @@ def accept_delivery(cursor, game, params):
     plane = cursor.fetchone()
     if plane is None or plane["status"] != "active" or plane["condition_pct"] <= 0:
         raise ActionError("AIRCRAFT_UNAVAILABLE", "The aircraft is not available.")
-    cursor.execute("SELECT id FROM delivery WHERE game_id = %s AND status = 'active' LIMIT 1", (game["id"],))
-    if cursor.fetchone():
-        raise ActionError("ACTIVE_DELIVERY_EXISTS", "You already have an active delivery.")
-
     scope = offer_scope({**game, "plane_id": plane["id"]})
     cursor.execute(f"SELECT d.time_limit FROM delivery d WHERE d.id = %s AND {OFFER_SCOPE} FOR UPDATE",
                    (delivery_id, *scope))

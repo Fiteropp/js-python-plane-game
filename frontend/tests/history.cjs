@@ -9,7 +9,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
   const historyMode = process.argv.includes("--history");
   const server = http.createServer(async (req, res) => {
     const name = req.url === "/" ? "index.html" : req.url.slice(1);
-    if (!["index.html", "app.js", "game-data.js", "routes.js", "history.js", "styles.css", "world.svg"].includes(name)) return res.writeHead(404).end();
+    if (!["index.html", "app.js", "game-data.js", "routes.js", "airport-jobs.js", "history.js", "styles.css", "world.svg"].includes(name)) return res.writeHead(404).end();
     try {
       res.setHeader("Content-Type", name.endsWith("js") ? "text/javascript" : name.endsWith("css") ? "text/css" : name.endsWith("svg") ? "image/svg+xml" : "text/html");
       res.end(await fs.readFile(path.join(root, name)));
@@ -49,7 +49,11 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     });
     await page.route("**/api/v1/games/test-game", route => route.fulfill({ json: flight }));
     const receipt = version => ({ command_id: "command-" + version, state_version: version,
-      type: "fly", game_time: version * 10, changes: { fuel: -15, condition_pct: -1.51 }, events: [{ type: "arrived", airport: "EETN" }] });
+      type: "fly", game_time: version * 10, changes: { fuel: -15, condition_pct: -1.51 },
+      events: [{ type: "arrived", airport: "EETN" },
+        ...(version === 4 ? [{ type: "delivery_completed", delivery_id: "41", destination: "EETN",
+          destination_name: "Tallinn", outcome: "late", paid_money: 200, reputation_delta: 0,
+          cargo_slots_released: 2 }] : [])] });
     let pageFailed = false;
     let historyRequests = 0;
     await page.route("**/history?*", route => {
@@ -74,7 +78,6 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await page.locator("#game").waitFor();
     assert.equal(await page.locator("#current-airport-name").innerText(), "Tallinn");
     if (historyMode) {
-      await page.waitForFunction(() => document.querySelectorAll("#recent-actions li").length === 2);
       pageFailed = true;
       await page.locator("#open-log").click();
       await page.locator("#history-more").waitFor();
@@ -87,6 +90,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
       assert(await page.locator("#history-more").isHidden());
       assert.match(await page.locator("#history-entries").innerText(), /fuel: -15/);
       assert.match(await page.locator("#history-entries").innerText(), /arrived/);
+      assert.match(await page.locator("#history-entries").innerText(), /Delivery completed late.*2 slots released.*\+\$200/);
       const before = historyRequests;
       await page.locator("#history button").filter({ hasText: /^Back$/ }).click();
       await page.locator("#open-log").click();
@@ -101,7 +105,6 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
       await page.keyboard.press("Escape");
       await page.route("**/history?*", route => route.fulfill({ json: { receipts: [], next_after_version: null } }));
       await page.evaluate(state => updatePanel({ ...fromServer(state), id: "empty-game", state_version: 1 }), flight);
-      await page.locator("#recent-status").filter({ hasText: "No confirmed actions yet." }).waitFor();
       await page.locator("#open-log").click();
       await page.locator("#history-status").filter({ hasText: "No confirmed actions yet." }).waitFor();
       assert.equal(await page.locator("#history-entries li").count(), 0);
@@ -114,7 +117,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
       await page.locator("#continue").click();
       await page.locator("#game").waitFor();
       assert.match(await page.locator("#active-delivery").innerText(), /Payment \$400/);
-      assert.deepEqual(await page.evaluate(() => saved.flight.active_delivery), flight.active_delivery);
+      assert.deepEqual(await page.evaluate(() => saved.flight.active_deliveries), [flight.active_delivery]);
       const cached = await page.evaluate(() => JSON.parse(localStorage.getItem("plane-survival.recent-flight")).flight);
       await page.locator("#pause").click();
       await page.locator("#main-menu").click();

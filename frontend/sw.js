@@ -1,6 +1,6 @@
 // !!! Bump this version whenever shell files change so the new worker installs a
 // fresh cache and old caches are removed on activation.
-const CACHE_NAME = 'plane-survival-shell-v16-aircraft-overlay';
+const CACHE_NAME = 'plane-survival-shell-v23-merged-features';
 const TILE_CACHE_NAME = 'plane-survival-tile-cache-v1';
 const MAX_TILES = 500;
 const CACHE_DURATION = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -13,6 +13,7 @@ const SHELL_ASSETS = [
   '/app.js',
   '/map.js',
   '/routes.js',
+  '/airport-jobs.js',
   '/history.js',
   '/vendor/leaflet/leaflet.css',
   '/vendor/leaflet/leaflet.js',

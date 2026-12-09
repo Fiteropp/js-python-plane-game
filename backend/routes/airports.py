@@ -6,7 +6,7 @@ from flask import Blueprint
 from extensions import get_db
 from routes.games import _authorize_game
 from services.actions import ActionError
-from services.flights import airport_locked, flight_estimate
+from services.flights import MAX_FLIGHT_DISTANCE_KM, airport_locked, flight_estimate
 from services.restrictions import read_airport_access
 
 airports_bp = Blueprint("airports", __name__)
@@ -57,12 +57,22 @@ def routes(game_id):
             game = cursor.fetchone()
             if game is None:
                 return {"error": "Game session not found."}, 404
-            rows = read_airports(cursor)
+            rows = list(read_airports(cursor))
+            origin = next((row for row in rows if row["ident"] == game["location"]), None)
+            cursor.execute("""
+                SELECT DISTINCT a.ident, a.name, a.latitude_deg, a.longitude_deg
+                FROM delivery d JOIN airport a ON a.ident = d.destination_ident
+                WHERE d.game_id = %s AND d.status = 'active'
+                  AND a.latitude_deg BETWEEN -90 AND 90 AND a.longitude_deg BETWEEN -180 AND 180
+            """, (game_id,))
+            objectives = {airport["ident"]: airport for airport in cursor.fetchall()}
+            playable = {airport["ident"] for airport in rows}
+            rows.extend({**airport, "is_active": 0} for ident, airport in objectives.items()
+                        if ident not in playable)
             access = read_airport_access(cursor, game_id)
             cursor.execute("SELECT COALESCE(MAX(sequence_no), 0) AS visit_seq FROM airport_visit WHERE game_id = %s", (game_id,))
             visit_seq = cursor.fetchone()["visit_seq"]
 
-        origin = next((row for row in rows if row["ident"] == game["location"]), None)
         if origin is None or float(game["speed_kmh"]) <= 0:
             return {"error": "Current airport or aircraft data is incomplete."}, 503
         destinations = []
@@ -71,10 +81,10 @@ def routes(game_id):
                 continue
             estimate = flight_estimate(origin, airport, game)
             distance = estimate["distance_km"]
-            if distance > 800:
+            if distance > MAX_FLIGHT_DISTANCE_KM and airport["ident"] not in objectives:
                 continue
             blocked = []
-            if distance < 50:
+            if distance > MAX_FLIGHT_DISTANCE_KM:
                 blocked.append("OUT_OF_RANGE")
             if not airport["is_active"]:
                 blocked.append("AIRPORT_UNAVAILABLE")

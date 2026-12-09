@@ -4,6 +4,7 @@ let destinations = [];
 let routeVersion;
 let pendingFlyCommand = null;
 let loadingRoutes = 0;
+let requestedDestination = null;
 let departing = false;
 
 async function airportCatalog() {
@@ -44,7 +45,7 @@ function buildRoute(origin, destination, flight) {
   const km = distanceKm(origin, destination);
   const burn = burnRate(flight);
   const blocked = [];
-  if (km < 50 || km > 800) blocked.push("OUT_OF_RANGE");
+  if (km > 800) blocked.push("OUT_OF_RANGE");
   const speed = Number(flight.speed_kmh) > 0 ? Number(flight.speed_kmh) : 220;
   const effectiveSpeed = speed * (Number(flight.aircraft_condition) < 50 ? 0.8 : 1);
   return {
@@ -67,7 +68,7 @@ async function localRoutes(flight) {
   return airports
     .filter(airport => airport.ident !== origin.ident && isActiveAirport(airport))
     .map(airport => buildRoute(origin, airport, flight))
-    .filter(route => route.distance_km >= 50 && route.distance_km <= 800 && route.fuel_required <= fuel)
+    .filter(route => route.distance_km <= 800 && route.fuel_required <= fuel)
     .sort((a, b) => a.distance_km - b.distance_km);
 }
 
@@ -76,7 +77,9 @@ function restrictions(route) {
   if (!saved) return ["No active flight"];
   if (saved.flight.status !== "active") reasons.push("Game has ended");
   if (Number(saved.flight.aircraft_condition) <= 0) reasons.push("Aircraft destroyed");
-  if (route.blocked_by.includes("OUT_OF_RANGE")) reasons.push("Flights must be between 50 and 800 km");
+  if (route.blocked_by.includes("OUT_OF_RANGE")) {
+    reasons.push("Too far to fly direct (800 km maximum).");
+  }
   if (route.blocked_by.includes("AIRPORT_LOCKED")) {
     let reason = route.lock_reason || "Airport restricted";
     if (route.locked_until_game_time != null) reason += " until game minute " + route.locked_until_game_time;
@@ -97,7 +100,7 @@ function restrictions(route) {
 }
 
 function viaRoute(origin, destination, maxLegKm) {
-  if (!(maxLegKm > 50)) return null;
+  if (!(maxLegKm > 0)) return null;
   const airports = window.MapApp?.getAirports() || [];
   const code = ident => window.MapApp?.airportCode(ident) || ident;
   let current = origin;
@@ -122,9 +125,9 @@ function viaRoute(origin, destination, maxLegKm) {
       if (!isActiveAirport(airport) || window.MapApp?.isAirportLocked(airport.ident) ||
           visited.has(airport.ident) || airport.ident === destination.ident) continue;
       const leg = distanceKm(current, airport);
-      if (leg < 25 || leg > maxLegKm) continue;
+      if (leg > maxLegKm) continue;
       const rest = distanceKm(airport, destination);
-      if (rest >= remaining - 5) continue;
+      if (rest >= remaining) continue;
       const score = rest + leg * 0.1;
       if (!best || score < best.score) best = { airport, leg, rest, score };
     }
@@ -172,9 +175,6 @@ function airportFlightInfo(ident) {
   } else if (map.isAirportLocked(ident)) {
     flyable = false;
     note = "This airport is locked for now.";
-  } else if (route.distance_km < 50) {
-    flyable = false;
-    note = "Too close to fly (50 km minimum).";
   } else if (tooFar) {
     flyable = false;
     note = "Beyond the aircraft's direct range (" + format(fullRange) + " km).";
@@ -257,13 +257,15 @@ function hideInflight() {
   window.dispatchEvent(new Event("plane-flight-finished"));
 }
 
-function updateJobsStatus() {
-  const available = destinations.filter(route => restrictions(route).length === 0).length;
+function updateJobsStatus(flight) {
+  const available = flight?.delivery_offer_count ?? 0;
   display("jobs-status-label", available
     ? available + " job" + (available === 1 ? "" : "s") + " available"
     : "No jobs available");
   byId("jobs-status-dot").classList.toggle("inactive", available === 0);
 }
+
+document.addEventListener("game-state", event => updateJobsStatus(event.detail));
 
 function renderRouteDetails() {
   const route = selectedRoute();
@@ -271,6 +273,7 @@ function renderRouteDetails() {
   const details = byId("route-details");
   const restrictionsList = byId("restrictions");
   restrictionsList.replaceChildren();
+  renderRouteDeliveries(route?.destination_ident);
 
   if (!route) {
     flyButton.disabled = true;
@@ -297,25 +300,46 @@ function renderRouteDetails() {
   }
   details.textContent = text;
 
-  if (byId("flight-dialog").open) window.MapApp?.previewRoute(route.destination_ident);
+  if (byId("flight-dialog").open && !reasons.length) {
+    window.MapApp?.previewRoute(route.destination_ident);
+  } else {
+    window.MapApp?.clearRoute();
+  }
+}
+
+function renderRouteDeliveries(ident) {
+  const list = byId("route-deliveries");
+  const deliveries = flightDeliveries(saved?.flight).filter(delivery => delivery.destination === ident);
+  list.replaceChildren(...deliveries.map(delivery => {
+    const row = document.createElement("li");
+    row.textContent = "Delivery #" + delivery.id + " · " + deliverySummary(delivery, saved.flight.game_time);
+    return row;
+  }));
+  list.hidden = deliveries.length === 0;
 }
 
 function openFlightDialog(ident) {
-  if (!destinations.length) {
+  if (ident && ident === saved?.flight.location.ident) {
+    const deliveries = flightDeliveries(saved.flight).filter(delivery => delivery.destination === ident);
+    const details = deliveries.map(delivery => deliverySummary(delivery, saved.flight.game_time));
+    showInfo("Flight plan · " + ident, ["You are already at this airport.", ...details].join("\n"));
+    return;
+  }
+  if (!ident && !destinations.length) {
     showInfo("Flight plan · " + (saved?.flight.location.ident || ""), "No destinations are available from this airport.");
     return;
   }
   const select = byId("destination");
-  if (ident && destinations.some(route => route.destination_ident === ident)) {
-    select.value = ident;
-  } else if (!select.value) {
+  requestedDestination = ident || null;
+  if (!ident && !select.value) {
     const first = destinations.find(route => restrictions(route).length === 0);
     if (first) select.value = first.destination_ident;
   }
   byId("game").classList.add("planning");
   const dialog = byId("flight-dialog");
   if (!dialog.open) dialog.showModal();
-  renderRouteDetails();
+  if (ident) loadRoutes();
+  else renderRouteDetails();
 }
 
 async function loadRoutes() {
@@ -329,6 +353,7 @@ async function loadRoutes() {
   byId("fly").disabled = true;
   byId("refresh-routes").hidden = true;
   byId("restrictions").replaceChildren();
+  renderRouteDeliveries(requestedDestination);
   display("route-details", "Loading destinations…");
   try {
     let routes;
@@ -351,13 +376,19 @@ async function loadRoutes() {
     }
     destinations = routes;
     select.disabled = !routes.some(route => restrictions(route).length === 0);
-    updateJobsStatus();
+    if (requestedDestination && byId("flight-dialog").open) {
+      select.value = requestedDestination;
+      if (!select.value) {
+        display("route-details", "No route is available to " + requestedDestination + " from this airport.");
+        window.MapApp?.clearRoute();
+        return;
+      }
+    }
     renderRouteDetails();
   } catch (error) {
     if (attempt !== loadingRoutes) return;
     display("route-details", error.message);
     byId("refresh-routes").hidden = false;
-    updateJobsStatus();
   }
 }
 
@@ -379,6 +410,7 @@ async function depart(route) {
   let inflightVisible = false;
   try {
     let next;
+    let deliveryEvents;
     if (saved.source === "local") {
       const condition = Math.max(0, Math.round((Number(flight.aircraft_condition) - route.condition_loss) * 100) / 100);
       next = {
@@ -400,11 +432,12 @@ async function depart(route) {
           commandId: newId()
         };
       }
-      const { saved: nextSaved } = await sendCommand(flight, "fly", {
+      const { saved: nextSaved, result } = await sendCommand(flight, "fly", {
         destination_ident: destinationIdent
       }, pendingFlyCommand.expectedVersion, pendingFlyCommand.commandId);
       pendingFlyCommand = null;
       next = nextSaved.flight;
+      deliveryEvents = result?.delivery_events;
       next.location = { ident: destinationIdent, name: route.name };
     }
 
@@ -426,13 +459,17 @@ async function depart(route) {
     updatePanel(next);
     hideInflight();
     inflightVisible = false;
-    addEvent("Arrived at " + destinationCode, "−" + format(route.fuel_required) + " L");
+    addEvent(next.status === "lost" ? "Aircraft destroyed" : "Arrived at " + destinationCode,
+      "−" + format(route.fuel_required) + " L");
+    showDeliveryEvents(deliveryEvents);
     await loadRoutes();
     return true;
   } catch (error) {
     if (error.code === "STALE_STATE") {
       pendingFlyCommand = null;
+      requestedDestination = null;
       saved = await resumeFlight();
+      map?.setFlight(saved.flight);
       updatePanel(saved.flight);
       await loadRoutes();
       display("event", "Game updated. Choose a destination again.");
@@ -481,6 +518,7 @@ byId("open-flights").onclick = () => {
   openFlightDialog();
 };
 byId("flight-dialog").addEventListener("close", () => {
+  requestedDestination = null;
   byId("game").classList.remove("planning");
   window.MapApp?.clearRoute();
   if (!departing) window.MapApp?.resetView();

@@ -14,7 +14,11 @@ from services.actions import (
     rollback_action,
     save_action,
 )
-from services.flights import fly, airport_locked
+from services.deliveries import (
+    OFFER_SCOPE, OFFER_VALIDITY, accept_delivery, count_offers, offer_scope, refresh_offers,
+    delivery_payment, occupied_cargo_slots, read_cargo, settle_deliveries,
+)
+from services.flights import fly, airport_locked, flight_estimate
 from services.restrictions import read_airport_access
 from services.visits import read_visit_history, read_last_departures
 from utils.account_keygen import generate_and_hash_key, key_prefix, normalise_key, verify_key
@@ -23,7 +27,7 @@ games_bp = Blueprint("games", __name__)
 
 STARTING_AIRPORT = "EFHK"
 CREATE_GAME_LOCK = "plane-survival:create-game"
-STARTING_MONEY = Decimal("10000.00")
+STARTING_MONEY = Decimal("1000.00")
 STARTING_REPUTATION = 0
 STARTER_AIRCRAFT_CODE = "starter-c172"
 DEFAULT_GAME_NAME = "New game"
@@ -31,7 +35,7 @@ STARTER_AIRCRAFT = {
     "name": "Cessna 172",
     "manufacturer": "Cessna",
     "description": "Reliable single-engine starter aircraft.",
-    "cargo_capacity": 250,
+    "cargo_capacity": 15,
     "fuel_capacity": Decimal("180.00"),
     "speed_kmh": Decimal("220.00"),
     "fuel_burn_per_km": Decimal("0.1500"),
@@ -44,7 +48,7 @@ STARTER_AIRCRAFT = {
 def _session_state(cursor, game_id):
     cursor.execute(
         """
-        SELECT g.id, g.name, g.location, g.money, g.reputation, g.status,
+        SELECT g.id, g.name, g.location, g.money, g.cumulative_income, g.reputation, g.status,
                g.end_reason, g.game_time, g.state_version,
                a.name AS location_name,
                p.id AS plane_id, p.name AS aircraft_name, pm.code AS aircraft_model,
@@ -68,17 +72,44 @@ def _session_state(cursor, game_id):
 
     cursor.execute(
         """
-        SELECT id, origin_ident, destination_ident, status, reward_money,
-               reward_reputation, deadline_game_time, penalty_applied,
-               accepted_at_game_time
-        FROM delivery
-        WHERE game_id = %s AND status = 'active'
-        ORDER BY id DESC
-        LIMIT 1
+        SELECT d.id, d.origin_ident, d.destination_ident, d.status, d.reward_money,
+               d.reward_reputation, d.deadline_game_time, d.penalty_applied,
+               d.accepted_at_game_time, origin.name AS origin_name,
+               destination.name AS destination_name, destination.latitude_deg,
+               destination.longitude_deg
+        FROM delivery d
+        JOIN airport origin ON origin.ident = d.origin_ident
+        JOIN airport destination ON destination.ident = d.destination_ident
+        WHERE d.game_id = %s AND d.status = 'active'
+        ORDER BY d.id DESC
         """,
         (game_id,),
     )
-    delivery = cursor.fetchone()
+    deliveries = cursor.fetchall()
+    cargo_items = read_cargo(cursor, game["plane_id"])
+    offer_count = count_offers(cursor, game) if game["status"] == "active" else 0
+    active_deliveries = [
+        {
+            "id": str(delivery["id"]),
+            "origin": delivery["origin_ident"],
+            "origin_name": delivery["origin_name"],
+            "destination": delivery["destination_ident"],
+            "destination_name": delivery["destination_name"],
+            "destination_latitude_deg": delivery["latitude_deg"],
+            "destination_longitude_deg": delivery["longitude_deg"],
+            "status": delivery["status"],
+            "reward_money": float(delivery["reward_money"]),
+            "payable_money": float(delivery_payment(
+                delivery["reward_money"], delivery["deadline_game_time"] is not None
+                and game["game_time"] > delivery["deadline_game_time"],
+            )),
+            "reward_reputation": delivery["reward_reputation"],
+            "deadline_game_time": delivery["deadline_game_time"],
+            "penalty_applied": bool(delivery["penalty_applied"]),
+            "accepted_at_game_time": delivery["accepted_at_game_time"],
+        }
+        for delivery in deliveries
+    ]
 
     airport_access = read_airport_access(cursor, game_id).values()
     cursor.execute("SELECT COALESCE(MAX(sequence_no), 0) AS sequence_no FROM airport_visit WHERE game_id = %s", (game_id,))
@@ -119,7 +150,7 @@ def _session_state(cursor, game_id):
         """,
         (game["plane_id"],),
     )
-    cargo = cursor.fetchone()
+    cargo_summary = cursor.fetchone()
 
     return {
         "id": game["id"],
@@ -131,7 +162,7 @@ def _session_state(cursor, game_id):
         "status": game["status"],
         "end_reason": game["end_reason"],
         "money": float(game["money"]),
-        "cumulative_income": 0.0,
+        "cumulative_income": float(game["cumulative_income"]),
         "reputation": game["reputation"],
         "aircraft": {
             "name": game["aircraft_name"] or "Starter aircraft",
@@ -165,7 +196,7 @@ def _session_state(cursor, game_id):
                 }
                 for row in installed_upgrades
             ],
-            "cargo_used": float(cargo["cargo_used"] or 0),
+            "cargo_used": float(cargo_summary["cargo_used"] or 0),
             "last_maintenance_game_time": game["last_maintenance_game_time"],
             "last_maintenance_condition_pct": (
                 float(game["last_maintenance_condition_pct"])
@@ -179,21 +210,13 @@ def _session_state(cursor, game_id):
             "buy_price": float(market["fuel_buy_price"]) if market else 0.0,
             "sell_price": float(market["fuel_sell_price"]) if market else 0.0,
         },
-        "active_delivery": (
-            {
-                "id": str(delivery["id"]),
-                "origin": delivery["origin_ident"],
-                "destination": delivery["destination_ident"],
-                "status": delivery["status"],
-                "reward_money": float(delivery["reward_money"]),
-                "reward_reputation": delivery["reward_reputation"],
-                "deadline_game_time": delivery["deadline_game_time"],
-                "penalty_applied": bool(delivery["penalty_applied"]),
-                "accepted_at_game_time": delivery["accepted_at_game_time"],
-            }
-            if delivery
-            else None
-        ),
+        "delivery_offer_count": offer_count,
+        "cargo": {
+            "items": cargo_items,
+            "occupied_slots": occupied_cargo_slots(cargo_items),
+        },
+        "active_deliveries": active_deliveries,
+        "active_delivery": active_deliveries[0] if active_deliveries else None,
         "airport_access": [
             {
                 "airport_ident": row["airport_ident"],
@@ -254,7 +277,7 @@ def _history_receipt(row):
         destination = result.get("destination_ident")
         if result.get("origin_ident"):
             changes["location"] = destination or state.get("location_ident")
-        if destination:
+        if destination and not result.get("would_destroy"):
             events.append({"type": "arrived", "airport": destination})
         if result.get("would_destroy"):
             events.append({"type": "aircraft_destroyed"})
@@ -277,6 +300,8 @@ def _history_receipt(row):
             changes["condition_pct"] = points
         if cost is not None:
             changes["money"] = -cost
+        if result.get("minutes") is not None:
+            changes["game_time"] = result["minutes"]
         events.append({
             "type": "serviced",
             "condition_after": _round_history_number(result.get("condition_after")),
@@ -286,6 +311,17 @@ def _history_receipt(row):
         if minutes is not None:
             changes["game_time"] = minutes
         events.append({"type": "waited", "minutes": minutes})
+
+    delivery_events = result.get("delivery_events") or []
+    events.extend(delivery_events)
+    if command_type == "fly" and result.get("would_destroy"):
+        events.append({"type": "game_ended", "reason": "aircraft_destroyed"})
+    money = sum(Decimal(str(event.get("paid_money", 0))) for event in delivery_events)
+    reputation = sum(event.get("reputation_delta", 0) for event in delivery_events)
+    if money:
+        changes["money"] = round(changes.get("money", 0) + float(money), 2)
+    if reputation:
+        changes["reputation"] = reputation
 
     return {
         "command_id": row["command_id"],
@@ -331,10 +367,10 @@ def _ensure_session_catalog(cursor):
                 aircraft["upgrade_slots"],
             ),
         )
-    elif not model["active"]:
+    else:
         cursor.execute(
-            "UPDATE plane_model SET active = 1 WHERE code = %s",
-            (STARTER_AIRCRAFT_CODE,),
+            "UPDATE plane_model SET base_cargo_capacity = %s, active = 1 WHERE code = %s",
+            (aircraft["cargo_capacity"], STARTER_AIRCRAFT_CODE),
         )
 
     cursor.execute(
@@ -574,6 +610,8 @@ def _apply_service(cursor, game, params):
         raise ActionError("INSUFFICIENT_FUNDS", "Not enough credits for this repair.", 409)
 
     condition_after = condition + points
+    minutes = 60
+    game_time = _game_time(cursor, game) + minutes
     cursor.execute(
         """
         UPDATE plane
@@ -582,11 +620,11 @@ def _apply_service(cursor, game, params):
             last_maintenance_condition_pct = %s
         WHERE game_id = %s
         """,
-        (condition_after, _game_time(cursor, game), condition_after, game["id"]),
+        (condition_after, game_time, condition_after, game["id"]),
     )
     cursor.execute(
-        "UPDATE game SET money = %s WHERE id = %s",
-        (money - cost, game["id"]),
+        "UPDATE game SET money = %s, game_time = %s WHERE id = %s",
+        (money - cost, game_time, game["id"]),
     )
     cursor.execute(
         """
@@ -598,7 +636,7 @@ def _apply_service(cursor, game, params):
         (
             plane["id"],
             game["location"],
-            _game_time(cursor, game),
+            game_time,
             maintenance_type,
             condition,
             condition_after,
@@ -609,6 +647,7 @@ def _apply_service(cursor, game, params):
     return {
         "points": float(points),
         "condition_after": float(condition_after),
+        "minutes": minutes,
         "cost": float(cost),
         "money": float(money - cost),
         "package": package,
@@ -631,6 +670,7 @@ COMMAND_HANDLERS = {
     "service": _apply_service,
     "repair": _apply_service,
     "wait": _apply_wait,
+    "accept_delivery": accept_delivery,
 }
 
 
@@ -797,6 +837,7 @@ def create_game():
                 (game_id, starter["ident"]),
             )
 
+            refresh_offers(cursor, game_id)
             state = _session_state(cursor, game_id)
             state["username"] = account_username
             if plain_key is not None:
@@ -905,6 +946,113 @@ def get_game(game_id):
         return jsonify({"error": "database error while retrieving game session"}), 503
 
 
+@games_bp.get("/games/<game_id>/deliveries")
+def get_deliveries(game_id):
+    """List real delivery offers for this game at its current airport."""
+    try:
+        canonical_id = _canonical_game_id(game_id)
+    except ActionError as error:
+        return jsonify({"error": str(error), "code": error.code}), error.status
+
+    try:
+        with get_db().cursor() as cursor:
+            _authorize_game(cursor, canonical_id)
+            cursor.execute(
+                """
+                SELECT g.id, g.location, g.game_time, g.state_version, g.status,
+                       a.name AS airport_name, p.cargo_capacity,
+                       p.id AS plane_id, p.fuel, p.fuel_capacity, p.fuel_burn_per_km,
+                       p.condition_pct, p.speed_kmh
+                FROM game g JOIN airport a ON a.ident = g.location
+                JOIN plane p ON p.game_id = g.id WHERE g.id = %s
+                """,
+                (canonical_id,),
+            )
+            game = cursor.fetchone()
+            if game is None:
+                return jsonify({"error": "game session not found"}), 404
+
+            cargo_occupied = occupied_cargo_slots(read_cargo(cursor, game["plane_id"]))
+            cargo_available = max(0, game["cargo_capacity"] - cargo_occupied)
+
+            cursor.execute(
+                f"""
+                SELECT d.id, d.origin_ident, d.destination_ident,
+                       origin.name AS origin_name, destination.name AS destination_name,
+                       d.reward_money, d.reward_reputation, d.time_limit,
+                       d.offered_at_game_time,
+                       origin.latitude_deg AS origin_lat, origin.longitude_deg AS origin_lon,
+                       destination.latitude_deg AS destination_lat, destination.longitude_deg AS destination_lon,
+                       i.name AS item_name, di.quantity, i.weight_kg, i.cargo_size
+                FROM delivery d
+                JOIN airport origin ON origin.ident = d.origin_ident
+                JOIN airport destination ON destination.ident = d.destination_ident
+                LEFT JOIN delivery_item di ON di.delivery_id = d.id
+                LEFT JOIN item i ON i.id = di.item_id
+                WHERE {OFFER_SCOPE}
+                ORDER BY d.id, i.name
+                """,
+                offer_scope(game),
+            )
+            rows = cursor.fetchall() if game["status"] == "active" else []
+
+        offers = {}
+        for row in rows:
+            offer_id = int(row["id"])
+            if offer_id not in offers:
+                origin = {"latitude_deg": row["origin_lat"], "longitude_deg": row["origin_lon"]}
+                destination = {"latitude_deg": row["destination_lat"], "longitude_deg": row["destination_lon"]}
+                load = 0
+                estimate = None
+                if game["speed_kmh"] > 0 and game["fuel_capacity"] > 0:
+                    estimate = flight_estimate(origin, destination, game)
+                    load = estimate["fuel_required"] / float(game["fuel_capacity"])
+                minutes = row["time_limit"] - 60
+                difficulty = "hard" if minutes >= 150 or load >= 0.75 else (
+                    "medium" if minutes >= 90 or load >= 0.4 else "easy"
+                )
+                offers[offer_id] = {
+                    "id": str(offer_id),
+                    "origin": row["origin_ident"],
+                    "origin_name": row["origin_name"],
+                    "destination": row["destination_ident"],
+                    "destination_name": row["destination_name"],
+                    "distance_km": estimate["distance_km"] if estimate else None,
+                    "reward_money": float(row["reward_money"]),
+                    "reward_reputation": row["reward_reputation"],
+                    "time_limit": row["time_limit"],
+                    "offered_at_game_time": row["offered_at_game_time"],
+                    "expires_at_game_time": row["offered_at_game_time"] + OFFER_VALIDITY,
+                    "difficulty": difficulty,
+                    "total_weight_kg": 0.0,
+                    "cargo": [],
+                }
+            offer = offers[offer_id]
+            if row["item_name"] is not None:
+                offer["total_weight_kg"] += float(row["weight_kg"] * row["quantity"])
+                offer["cargo"].append({
+                    "name": row["item_name"],
+                    "quantity": row["quantity"],
+                    "weight_kg": float(row["weight_kg"]),
+                    "cargo_size": row["cargo_size"],
+                })
+
+        return jsonify({
+            "airport": {"ident": game["location"], "name": game["airport_name"]},
+            "game_time": game["game_time"],
+            "state_version": game["state_version"],
+            "cargo_capacity": game["cargo_capacity"],
+            "cargo_available": cargo_available,
+            "cargo_occupied": cargo_occupied,
+            "offers": list(offers.values()),
+        })
+    except ActionError as error:
+        return jsonify({"error": str(error), "code": error.code}), error.status
+    except pymysql.MySQLError:
+        current_app.logger.exception("Failed to list delivery offers for game %s", canonical_id)
+        return jsonify({"error": "Delivery offers are unavailable.", "code": "STORAGE_UNAVAILABLE"}), 503
+
+
 @games_bp.get("/games/<game_id>/visits")
 def get_visits(game_id):
     try:
@@ -1008,6 +1156,14 @@ def game_command(game_id):
         with conn.cursor() as cursor:
             _authorize_game(cursor, canonical_id)
         conn.rollback()
+        def apply_and_refresh(cursor, game, action_params):
+            result = handler(cursor, game, action_params)
+            delivery_events = settle_deliveries(cursor, game, arrived=command_type == "fly")
+            if delivery_events:
+                result["delivery_events"] = delivery_events
+            refresh_offers(cursor, game["id"])
+            return result
+
         response = save_action(
             conn,
             canonical_id,
@@ -1015,7 +1171,7 @@ def game_command(game_id):
             command_type,
             params,
             expected_version,
-            handler,
+            apply_and_refresh,
             _session_state,
         )
         return jsonify(response)

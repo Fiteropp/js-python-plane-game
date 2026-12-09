@@ -118,6 +118,10 @@ function fromLocal(state) {
   };
 }
 
+function flightDeliveries(state) {
+  return state?.active_deliveries ?? (state?.active_delivery ? [state.active_delivery] : []);
+}
+
 function fromServer(state) {
   if (!state?.id || !state.location_ident || !["active", "won", "lost"].includes(state.status) ||
       [state.money, state.reputation, state.game_time, state.state_version, state.plane?.fuel,
@@ -159,7 +163,9 @@ function fromServer(state) {
     game_time: Number(state.game_time ?? 0),
     state_version: Number(state.state_version ?? 1),
     airport_access: state.airport_access || [],
-    active_delivery: state.active_delivery || null,
+    delivery_offer_count: Number(state.delivery_offer_count ?? 0),
+    cargo: state.cargo || null,
+    active_deliveries: flightDeliveries(state),
     market: state.market || null,
     end_reason: state.end_reason || null
   };

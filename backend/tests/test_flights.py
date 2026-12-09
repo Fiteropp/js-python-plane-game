@@ -150,10 +150,9 @@ class FlightTests(GameTestCase):
         self.rejected("AIRPORT_UNAVAILABLE", 422)
 
     def test_range_boundaries(self):
-        for distance in (49.99, 800.01):
-            with self.subTest(distance=distance), patch("flight_fuel_calc.flight_distance.Calculate_dist.dist", return_value=distance):
-                self.rejected("ROUTE_UNAVAILABLE", 422)
-        for distance in (50, 800):
+        with patch("flight_fuel_calc.flight_distance.Calculate_dist.dist", return_value=800.01):
+            self.rejected("ROUTE_UNAVAILABLE", 422)
+        for distance in (0.01, 800):
             with self.subTest(distance=distance), patch("flight_fuel_calc.flight_distance.Calculate_dist.dist", return_value=distance):
                 response = self.client.post(self.url, json=self.command)
                 self.assertEqual(response.status_code, 200, response.json)
@@ -202,7 +201,10 @@ class FlightTests(GameTestCase):
             INSERT INTO delivery (game_id, plane_id, origin_ident, destination_ident, status,
                                   reward_money, reward_reputation, time_limit, offered_at_game_time)
             SELECT game_id, id, 'EFHK', 'EETN', 'active', 500, 10, 100, 0 FROM plane WHERE game_id = %s
-        """, (self.game_id,))
+            UNION ALL
+            SELECT game_id, id, 'EFHK', 'EETN', 'active', 200, 10, 100, 0 FROM plane WHERE game_id = %s
+        """, (self.game_id, self.game_id))
+        self.sql("UPDATE delivery SET deadline_game_time = 1 WHERE game_id = %s", (self.game_id,))
         self.assertTrue(self.preview()["would_destroy"])
         response = self.client.post(self.url, json=self.command)
         self.assertEqual(response.status_code, 200)
@@ -212,9 +214,14 @@ class FlightTests(GameTestCase):
         self.assertEqual(state["money"], self.initial["money"])
         self.assertEqual(state["reputation"], self.initial["reputation"])
         self.assertIsNone(state["active_delivery"])
+        self.assertEqual(state["active_deliveries"], [])
         self.assertEqual(self.sql("SELECT end_reason FROM game WHERE id = %s", (self.game_id,))[0]["end_reason"], "aircraft_destroyed")
         self.assertEqual(self.sql("SELECT status FROM plane WHERE game_id = %s", (self.game_id,))[0]["status"], "destroyed")
-        self.assertEqual(self.sql("SELECT status FROM delivery WHERE game_id = %s", (self.game_id,))[0]["status"], "failed")
+        self.assertEqual(self.sql("SELECT status, penalty_applied FROM delivery WHERE game_id = %s", (self.game_id,)),
+                         [{"status": "failed", "penalty_applied": 0}] * 2)
+        events = response.json["result"]["delivery_events"]
+        self.assertEqual([(event["type"], event["paid_money"], event["reputation_delta"]) for event in events],
+                         [("delivery_failed", 0, 0)] * 2)
         self.assertEqual(self.client.post(self.url, json=self.command).json, response.json)
 
     def test_invalid_command_bodies(self):

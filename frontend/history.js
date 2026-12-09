@@ -12,7 +12,14 @@ function renderHistory(list, entries) {
   for (const entry of entries) {
     const item = document.createElement("li");
     const changes = Object.entries(entry.changes || {}).map(([name, value]) => name.replaceAll("_", " ") + ": " + value);
-    const events = (entry.events || []).map(event => Object.entries(event).map(([name, value]) => name.replaceAll("_", " ") + ": " + value).join(", "));
+    const events = (entry.events || []).map(event => {
+      if (["delivery_completed", "delivery_overdue", "delivery_failed"].includes(event.type)) {
+        const destination = deliveryAirportLabel(event.destination_name, event.destination);
+        const text = deliveryEventText(event, destination) + " · Order #" + event.delivery_id;
+        return event.type === "delivery_completed" ? text + " · +$" + formatDetailed(event.paid_money) : text;
+      }
+      return Object.entries(event).map(([name, value]) => name.replaceAll("_", " ") + ": " + value).join(", ");
+    });
     item.textContent = "Minute " + entry.game_time + " · " + entry.type.replaceAll("_", " ") + " · " + [...changes, ...events].join(" · ");
     list.append(item);
   }
@@ -78,5 +85,6 @@ document.addEventListener("game-state", event => {
 });
 
 byId("result-log")?.addEventListener("click", openHistory);
+byId("open-log")?.addEventListener("click", openHistory);
 byId("history-more")?.addEventListener("click", loadHistory);
 byId("history-retry")?.addEventListener("click", loadHistory);

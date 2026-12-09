@@ -3,6 +3,7 @@ const MapApp = (function() {
   let tileLayer = null;
   let markersCluster = null;
   let planeMarker = null;
+  const deliveryObjectives = new Map();
   let routeLayer = null;
   let flightLayer = null;
   let arcsLayer = null;
@@ -766,6 +767,7 @@ const MapApp = (function() {
         renderAirportMarkers();
       } else updatePlaneMarker();
       renderArcs();
+      renderDeliveryObjectives();
       if (changed) map?.closePopup();
     }
     if (typeof window.updatePanel === "function") window.updatePanel(flight);
@@ -792,7 +794,97 @@ const MapApp = (function() {
     resetView();
     updatePlaneMarker();
     renderArcs();
+    renderDeliveryObjectives();
     if (typeof window.updatePanel === "function") window.updatePanel(flight);
+  }
+
+  function renderDeliveryObjectives() {
+    const groups = new Map();
+    for (const delivery of flightDeliveries(currentFlight)) {
+      if (!groups.has(delivery.destination)) groups.set(delivery.destination, []);
+      groups.get(delivery.destination).push(delivery);
+    }
+    for (const [ident, layers] of deliveryObjectives) {
+      if (groups.has(ident)) continue;
+      layers.marker.remove();
+      layers.line?.remove();
+      deliveryObjectives.delete(ident);
+    }
+
+    const origin = getAirport(currentAirportIdent);
+    for (const [ident, deliveries] of groups) {
+      const airport = getAirport(ident);
+      const delivery = deliveries[0];
+      const lat = delivery.destination_latitude_deg ?? airport?.latitude_deg;
+      const lng = delivery.destination_longitude_deg ?? airport?.longitude_deg;
+      let layers = deliveryObjectives.get(ident);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        layers?.marker.remove();
+        layers?.line?.remove();
+        deliveryObjectives.delete(ident);
+        continue;
+      }
+
+      if (!layers) {
+        const marker = L.marker([lat, lng], { zIndexOffset: 1200 })
+          .bindPopup("", { autoPan: false });
+        marker.on("click", () => {
+          marker.closePopup();
+          openFlightDialog(ident);
+        });
+        marker.on("popupopen popupclose", event => {
+          marker.getElement()?.classList.toggle("delivery-highlight", event.type === "popupopen");
+        });
+        layers = { marker, line: null, count: 0 };
+        deliveryObjectives.set(ident, layers);
+      }
+      const { marker } = layers;
+      if (layers.count !== deliveries.length) {
+        layers.count = deliveries.length;
+        const badge = layers.count > 1 ? '<span class="delivery-marker-count">' + layers.count + '</span>' : "";
+        marker.setIcon(L.divIcon({
+          className: "delivery-destination-marker",
+          html: '<span class="delivery-package" aria-hidden="true"></span>' + badge,
+          iconSize: [32, 32],
+          iconAnchor: [16, 16],
+          popupAnchor: [0, -16]
+        }));
+      }
+      marker.setLatLng([lat, lng]);
+      if (!map.hasLayer(marker)) marker.addTo(map);
+      const label = deliveryAirportLabel(delivery.destination_name || airport?.name, ident);
+      marker.getElement()?.setAttribute("aria-label", label + " · " + deliveries.length + " active deliveries");
+      const popup = document.createElement("div");
+      const heading = document.createElement("strong");
+      heading.textContent = label;
+      const summary = document.createElement("p");
+      summary.textContent = deliveries.length === 1 ? "1 active delivery" : deliveries.length + " active deliveries";
+      popup.append(heading, summary);
+      marker.setPopupContent(popup);
+
+      if (!origin || currentAirportIdent === ident) {
+        layers.line?.remove();
+        layers.line = null;
+        continue;
+      }
+      const points = arcPoints(origin, { latitude_deg: lat, longitude_deg: lng });
+      if (layers.line) {
+        layers.line.setLatLngs(points);
+      } else {
+        layers.line = L.polyline(points, {
+          pane: "routeArcs", className: "delivery-objective-line",
+          color: "#c64600", weight: 3, opacity: 0.9, dashArray: "7 6", interactive: false
+        }).addTo(map);
+      }
+    }
+  }
+
+  function showDeliveryDestination(ident) {
+    const marker = deliveryObjectives.get(ident)?.marker;
+    if (!map || !marker) return;
+    map.getContainer().scrollIntoView({ block: "nearest" });
+    map.setView(marker.getLatLng(), Math.max(map.getZoom(), RECENTER_ZOOM), { animate: false });
+    marker.openPopup();
   }
 
   function getAirport(ident) {
@@ -888,6 +980,7 @@ const MapApp = (function() {
     recenter,
     fitWorld: resetView,
     focusAirport,
+    showDeliveryDestination,
     closePopup,
     renderArcs,
     hideArcs,

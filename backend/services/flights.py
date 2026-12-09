@@ -5,6 +5,8 @@ from flight_fuel_calc.flight_distance import Fuel_consumption
 from services.actions import ActionError
 from services.restrictions import read_airport_access, record_return_lock
 
+MAX_FLIGHT_DISTANCE_KM = 800
+
 
 def flight_estimate(origin, destination, plane):
     condition = float(plane["condition_pct"])
@@ -69,8 +71,8 @@ def fly(cursor, game, params):
         raise ActionError("AIRCRAFT_UNAVAILABLE", "The aircraft is not ready to fly.")
 
     estimate = flight_estimate(origin, destination, plane)
-    if not 50 <= estimate["distance_km"] <= 800:
-        raise ActionError("ROUTE_UNAVAILABLE", "Flights must be between 50 and 800 km.", 422)
+    if estimate["distance_km"] > MAX_FLIGHT_DISTANCE_KM:
+        raise ActionError("ROUTE_UNAVAILABLE", f"Flights cannot exceed {MAX_FLIGHT_DISTANCE_KM} km.", 422)
     cursor.execute("""
         SELECT * FROM airport_visit WHERE game_id = %s
         ORDER BY sequence_no DESC LIMIT 1 FOR UPDATE
@@ -104,9 +106,6 @@ def fly(cursor, game, params):
         WHERE id = %s
     """, (destination_ident, arrival_time, "lost" if destroyed else "active",
           "aircraft_destroyed" if destroyed else None, game["id"]))
-    if destroyed:
-        cursor.execute("UPDATE delivery SET status = 'failed' WHERE game_id = %s AND status = 'active'", (game["id"],))
-
     if visit:
         cursor.execute("UPDATE airport_visit SET departed_at_game_time = %s WHERE id = %s",
                        (game["game_time"], visit["id"]))

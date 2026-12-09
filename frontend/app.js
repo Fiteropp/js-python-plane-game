@@ -235,6 +235,7 @@ function renderEvents() {
 
     const label = document.createElement("span");
     label.textContent = event.text;
+    label.title = event.text;
     row.append(label);
 
     if (event.amount) {
@@ -257,12 +258,45 @@ function addEvent(text, amount = "", tone = "") {
   renderEvents();
 }
 
+function deliveryEventText(event, destination = event.destination) {
+  const count = event.count || 1;
+  const deliveries = count === 1 ? "Delivery" : count + " deliveries";
+  const reputation = (event.reputation_delta > 0 ? "+" : "") + event.reputation_delta + " reputation";
+  if (event.type === "delivery_overdue") return deliveries + " overdue · " + destination + " · " + reputation;
+  const slots = event.cargo_slots_released + (event.cargo_slots_released === 1 ? " slot released" : " slots released");
+  if (event.type === "delivery_failed") return deliveries + " failed · " + destination + " · " + slots;
+  const outcome = event.outcome === "late" ? " completed late" : " completed";
+  return deliveries + outcome + " · " + destination + " · " + reputation + " · " + slots;
+}
+
+function showDeliveryEvents(deliveryEvents = []) {
+  const groups = new Map();
+  for (const event of deliveryEvents) {
+    const key = event.type + ":" + (event.outcome || "");
+    if (!groups.has(key)) {
+      groups.set(key, { ...event, count: 0, destinations: new Set(), paid_money: 0,
+        reputation_delta: 0, cargo_slots_released: 0 });
+    }
+    const group = groups.get(key);
+    group.count++;
+    group.destinations.add(event.destination);
+    group.paid_money += event.paid_money || 0;
+    group.reputation_delta += event.reputation_delta;
+    group.cargo_slots_released += event.cargo_slots_released || 0;
+  }
+  for (const event of groups.values()) {
+    const payment = event.type === "delivery_completed" ? "+$" + formatDetailed(event.paid_money) : "";
+    addEvent(deliveryEventText(event, [...event.destinations].join(", ")), payment, "positive");
+  }
+}
+
  
 // GAME PANEL
  
 
 function updatePanel(flight) {
   if (!flight) return;
+  byId("open-log").hidden = saved?.source !== "server";
 
   const ident = flight.location?.ident || "—";
   const airport = window.MapApp?.getAirport(ident);
@@ -334,28 +368,14 @@ function updatePanel(flight) {
   display("game-time-display", formatGameTime(flight.game_time));
   display("game-speed-display", "×" + GAME_TIME_SCALE);
 
-  const delivery = flight.active_delivery;
-  let deliveryText = "No active delivery.";
-
-  if (delivery) {
-    const remaining = delivery.deadline_game_time - flight.game_time;
-
-    deliveryText =
-      delivery.origin +
-      " → " +
-      delivery.destination +
-      " · Payment $" +
-      formatDetailed(delivery.reward_money);
-
-    if (delivery.deadline_game_time != null) {
-      deliveryText +=
-        remaining < 0
-          ? " · Overdue"
-          : " · " + remaining + " min remaining";
-    }
-  }
-
-  display("active-delivery", deliveryText);
+  const deliveries = flightDeliveries(flight);
+  const featured = deliveries[0];
+  display("active-delivery", featured ? deliverySummary(featured, flight.game_time) : "No active deliveries.");
+  display("delivery-count", format(deliveries.length));
+  byId("delivery-count").hidden = !featured;
+  byId("show-delivery-destination").hidden = !featured;
+  byId("view-active-deliveries").hidden = deliveries.length < 2;
+  if (byId("active-deliveries-dialog").open) renderDeliveries(flight);
 
   document.dispatchEvent(
     new CustomEvent("game-state", { detail: flight })
@@ -382,17 +402,6 @@ function showInfo(title, text) {
   if (dialog && !dialog.open) {
     dialog.showModal();
   }
-}
-
-function openService(kind) {
-  if (!saved) return;
-
-  const flight = saved.flight;
-
-  showInfo(
-    kind + " · " + codeFor(flight.location.ident),
-    "No delivery jobs are available at this airport yet."
-  );
 }
 
 async function refuel() {
@@ -502,6 +511,7 @@ async function legacyServiceImmediate() {
         "Serviced at " + codeFor(next.flight.location.ident),
         "−$" + format(result.cost)
       );
+      showDeliveryEvents(result.delivery_events);
 
       if (typeof loadRoutes === "function") loadRoutes();
     } catch (error) {
@@ -704,6 +714,41 @@ function showAircraftStatsLegacy() {
   );
 }
 
+function deliveryAirportLabel(name, ident) {
+  return name && name !== ident ? name + " (" + ident + ")" : ident;
+}
+
+function deliverySummary(delivery, gameTime) {
+  const origin = deliveryAirportLabel(delivery.origin_name, delivery.origin);
+  const destination = deliveryAirportLabel(delivery.destination_name, delivery.destination);
+  let summary = origin + " → " + destination + " · Payment $" +
+    formatDetailed(delivery.payable_money ?? delivery.reward_money);
+  if (delivery.deadline_game_time != null) {
+    const remaining = delivery.deadline_game_time - gameTime;
+    summary += remaining < 0 ? " · Overdue by " + Math.abs(remaining) + " min" : " · " + remaining + " min remaining";
+    if (delivery.penalty_applied) summary += " · Penalty applied";
+  }
+  return summary;
+}
+
+function renderDeliveries(flight) {
+  const dialog = byId("active-deliveries-dialog");
+  byId("active-deliveries-list").replaceChildren(...flightDeliveries(flight).map(delivery => {
+    const row = document.createElement("li");
+    const summary = document.createElement("p");
+    summary.textContent = "#" + delivery.id + " · " + deliverySummary(delivery, flight.game_time);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-sm";
+    button.textContent = "Show destination";
+    button.addEventListener("click", () => {
+      dialog.close();
+      window.MapApp?.showDeliveryDestination(delivery.destination);
+    });
+    row.append(summary, button);
+    return row;
+  }));
+}
 function showAircraftStats() {
   if (!saved?.flight) return;
   const flight = saved.flight;
@@ -798,13 +843,50 @@ function showAircraftStats() {
 
 function showInventory() {
   if (!saved) return;
+  const { cargo, cargo_capacity: capacity } = saved.flight;
+  const items = cargo?.items || [];
+  const occupied = cargo?.occupied_slots ?? 0;
+  display("inventory-capacity", format(occupied) + " of " + format(capacity) + " slots");
+  byId("inventory-cargo-fill").style.width = (capacity ? Math.min(100, occupied / capacity * 100) : 0) + "%";
+  byId("inventory-empty").hidden = items.length > 0;
+  const list = byId("inventory-cargo");
+  list.replaceChildren();
+  display("inventory-item-name", "Cargo details");
+  display("inventory-item-info", "Select an item to see its details.");
+  byId("inventory-item-restriction").hidden = true;
 
-  const capacity = Number(saved.flight.cargo_capacity) || 0;
-
-  showInfo(
-    "Inventory · " + codeFor(saved.flight.location.ident),
-    "Cargo capacity: " + format(capacity) + " kg\nNo cargo loaded."
-  );
+  for (const item of items) {
+    const delivery = item.source === "delivery";
+    const metrics = formatDetailed(item.weight_kg * item.quantity) + " kg · " +
+      format(item.cargo_size * item.quantity) + " slots";
+    const row = document.createElement("li");
+    const button = document.createElement("button");
+    const icon = document.createElement("span");
+    const detail = document.createElement("span");
+    const title = document.createElement("strong");
+    const meta = document.createElement("span");
+    button.type = "button";
+    button.setAttribute("aria-pressed", "false");
+    icon.className = "jobs-icon";
+    icon.setAttribute("aria-hidden", "true");
+    title.textContent = item.name + " × " + format(item.quantity);
+    const cargoLabel = delivery ? "Delivery #" + item.delivery_id + " to " +
+      deliveryAirportLabel(item.destination_name, item.destination) + " · " : "";
+    meta.textContent = cargoLabel + metrics;
+    detail.append(title, meta);
+    button.append(icon, detail);
+    button.addEventListener("click", () => {
+      list.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+      button.setAttribute("aria-pressed", "true");
+      display("inventory-item-name", title.textContent);
+      display("inventory-item-info", cargoLabel + metrics);
+      byId("inventory-item-restriction").hidden = !delivery;
+    });
+    row.append(button);
+    list.append(row);
+  }
+  list.querySelector("button")?.click();
+  byId("aircraft-inventory").showModal();
 }
 
  
@@ -1390,14 +1472,6 @@ byId("main-menu").onclick = () => {
   showScreen("home");
 };
 
-byId("view-jobs").onclick = () => {
-  if (typeof openFlightDialog === "function") {
-    openFlightDialog();
-  } else {
-    openService("Jobs");
-  }
-};
-
 byId("refuel").onclick = openFuelTrade;
 byId("service").onclick = service;
 byId("service-level")?.addEventListener("input", updateServicePreview);
@@ -1412,6 +1486,13 @@ document.querySelectorAll(".service-level-labels [data-level]").forEach(label =>
 byId("confirm-service")?.addEventListener("click", confirmService);
 byId("view-stats").onclick = showAircraftStats;
 byId("open-inventory").onclick = showInventory;
+byId("show-delivery-destination").onclick = () =>
+  window.MapApp?.showDeliveryDestination(flightDeliveries(saved?.flight)[0]?.destination);
+byId("view-active-deliveries").onclick = () => {
+  if (!saved) return;
+  renderDeliveries(saved.flight);
+  byId("active-deliveries-dialog").showModal();
+};
 
 // Fuel trading controls.
 // These are optional so the rest of the app still loads if the

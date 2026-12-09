@@ -691,10 +691,9 @@ small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12
 
 /* ---------- HUD ---------- */
 .hud {
-  flex: 0 0 188px;
-  height: 188px;
+  flex: 0 0 auto;
   display: grid;
-  grid-template-columns: 494px 230px 230px 230px;
+  grid-template-columns: minmax(0, 1.65fr) repeat(4, minmax(0, 1fr));
   gap: 16px;
   padding: 16px 24px;
   background: var(--surface);
@@ -749,8 +748,51 @@ small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12
   transition: width 0.25s ease;
 }
 .meter-green span { background: var(--green-fill); }
-.fuel-card:has(#active-delivery) { overflow-y: auto; }
 #active-delivery { overflow-wrap: anywhere; }
+.hud-card.delivery-card { height: auto; min-height: 156px; }
+.delivery-card #show-delivery-destination { margin-top: 8px; }
+.delivery-card #view-active-deliveries { margin-top: 6px; align-self: flex-start; }
+#delivery-count {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+#active-deliveries-dialog { max-height: calc(100dvh - 32px); }
+#active-deliveries-list, #route-deliveries { list-style: none; margin: 0; padding: 0; }
+#active-deliveries-list li + li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color); }
+#active-deliveries-list button { margin-top: 6px; }
+#route-deliveries { margin: 8px 0; color: var(--text-secondary); font-size: 12px; }
+
+.delivery-destination-marker {
+  display: grid;
+  place-items: center;
+  background: #c64600;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px #241f3155;
+}
+.delivery-destination-marker.delivery-highlight {
+  box-shadow: 0 0 0 5px #ff9a4bb3, 0 2px 6px #241f3155;
+}
+.delivery-package {
+  width: 14px;
+  height: 12px;
+  border: 1.5px solid white;
+  border-radius: 2px;
+  background: linear-gradient(white, white) center top / 4px 5px no-repeat;
+}
+.delivery-marker-count {
+  position: absolute;
+  top: -5px;
+  right: -7px;
+  padding: 1px 5px;
+  border: 1px solid white;
+  border-radius: 12px;
+  background: #a93600;
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+}
 #recent-actions { min-height: 0; overflow-y: auto; flex: 1; }
 #recent-actions li { height: auto; padding: 4px 0; overflow-wrap: anywhere; }
 #history-entries { padding-left: 20px; overflow-wrap: anywhere; }
@@ -805,6 +847,238 @@ dialog.overlay {
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.3);
 }
 dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
+
+#airport-jobs {
+  box-sizing: border-box;
+  width: min(900px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  border: 1px solid #deddda;
+  border-radius: 12px;
+  color: #241f31;
+  font: 13px/1.2 Inter, "Segoe UI", Arial, sans-serif;
+}
+#airport-jobs [hidden] { display: none; }
+#airport-jobs :is(h2, h3, h4, p, ul) { margin: 0; }
+#airport-jobs ul { padding: 0; list-style: none; }
+.jobs-header {
+  position: relative;
+  display: grid;
+  height: 47px;
+  place-items: center;
+  border-bottom: 1px solid #deddda;
+}
+.jobs-header h2 { font-size: 15px; font-weight: 700; }
+#airport-jobs button { font: inherit; cursor: pointer; }
+#airport-jobs button:disabled { cursor: default; opacity: .6; }
+#airport-jobs button:focus-visible { outline: 2px solid #1c71d8; outline-offset: 2px; }
+.jobs-close {
+  position: absolute;
+  right: 23px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #deddda;
+  color: #5e5c64;
+}
+.jobs-content {
+  display: grid;
+  grid-template-columns: minmax(0, 356fr) minmax(0, 476fr);
+  gap: 20px;
+  padding: 20px 23px 23px;
+}
+.jobs-detail {
+  min-width: 0;
+  min-height: 548px;
+  padding: 20px;
+  border-radius: 12px;
+  background: #f6f5f4;
+}
+.jobs-detail-body { display: flex; flex-direction: column; min-height: 508px; }
+.jobs-summary { display: flex; align-items: flex-start; gap: 12px; }
+.jobs-summary h3, .jobs-board h3 { font-size: 18px; font-weight: 700; }
+#jobs-detail-route { margin: 3px 0 6px; color: #5e5c64; }
+.jobs-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #3584e41f;
+  color: #1c71d8;
+}
+.jobs-icon::before {
+  content: "";
+  width: 15px;
+  height: 11px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  background: linear-gradient(currentColor, currentColor) center top / 4px 5px no-repeat, #fff;
+}
+.jobs-icon-large { width: 56px; height: 56px; border-radius: 12px; }
+.jobs-icon-easy { background: #2ec27e1f; color: #1b7a4b; }
+.jobs-icon-hard { background: #9141ac1f; color: #9141ac; }
+.jobs-pills { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.jobs-pill {
+  display: inline-flex;
+  min-height: 22px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 9px;
+  border-radius: 14px;
+  background: #f6f5f4;
+  color: #5e5c64;
+  font-size: 11px;
+  font-weight: 600;
+}
+.jobs-blue { background: #3584e41a; color: #1c71d8; }
+.jobs-green { background: #26a2691a; color: #1b7a4b; font-weight: 700; }
+.jobs-orange { background: #e661001a; color: #c64600; }
+.jobs-outline { background: #fff; box-shadow: inset 0 0 0 1px #deddda; }
+#jobs-detail-tags .jobs-pill { min-height: 18px; font-size: 10px; }
+.jobs-metrics { margin: 6px 0 8px; }
+.jobs-metrics .jobs-pill { min-height: 26px; flex: 68 1 0; }
+.jobs-metrics .jobs-pill:nth-child(3) { flex-grow: 76; }
+.jobs-metrics .jobs-pill:nth-child(4) { flex-grow: 86; }
+.jobs-manifest { border-top: 1px solid #deddda; padding-top: 10px; flex: 1; }
+.jobs-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.jobs-line h4 { color: #5e5c64; font-size: 12px; }
+#jobs-item-count, #jobs-cargo-hint, #jobs-placeholder, #jobs-accept-reason { color: #77767b; font-size: 11px; }
+#jobs-cargo-items { margin-top: 5px; max-height: 240px; overflow: auto; }
+#jobs-cargo-items li {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  font-size: 12px;
+}
+#jobs-cargo-items .jobs-icon { width: 26px; height: 26px; border-radius: 6px; }
+#jobs-cargo-items .jobs-pill { min-height: 20px; padding: 0 5px; }
+.jobs-capacity { margin: 10px 0 6px; }
+#jobs-cargo-after { font-size: 12px; }
+#jobs-cargo-meter { display: grid; grid-template-columns: repeat(var(--segments), minmax(0, 1fr)); gap: 2px; margin: 6px 0 8px; }
+#jobs-cargo-meter span { height: 8px; border-radius: 2px; background: #deddda; }
+#jobs-cargo-meter .onboard { background: #3688eb; }
+#jobs-cargo-meter .required { background: #aec8ec; }
+#jobs-accept-reason { min-height: 16px; }
+#jobs-accept {
+  min-height: 40px;
+  border: 0;
+  border-radius: 6px;
+  background: #3688eb;
+  color: white;
+  font-weight: 700 !important;
+}
+.jobs-board { min-width: 0; display: flex; flex-direction: column; }
+#jobs-hold { min-height: 26px; min-width: 148px; }
+#jobs-hold:empty { visibility: hidden; }
+#jobs-hold::before { content: "✈"; margin-right: 7px; color: #3688eb; font-size: 15px; }
+.jobs-board-meta { min-height: 30px; color: #77767b; font-size: 12px; }
+#jobs-count { flex: none; color: #5e5c64; }
+.jobs-offers { height: 452px; overflow: auto; border: 1px solid #deddda; border-radius: 12px; padding: 3px; }
+#jobs-status:not(:empty) { padding: 14px 12px; color: #5e5c64; }
+#jobs-list li + li { position: relative; }
+#jobs-list li + li::before {
+  content: "";
+  position: absolute;
+  inset: -1px 12px auto;
+  border-top: 1px solid #deddda;
+}
+.jobs-offer {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 102px;
+  margin-bottom: 8px;
+  padding: 12px;
+  gap: 12px;
+  align-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.jobs-offer:hover, .jobs-offer[aria-pressed="true"] { background: #3584e414; }
+.jobs-offer-summary { display: grid; gap: 5px; min-width: 0; font-size: 12px; color: #5e5c64; }
+.jobs-offer-summary strong { font-size: 15px; color: #241f31; }
+.jobs-offer[aria-pressed="true"] .jobs-offer-summary strong { padding-right: 60px; }
+.jobs-selected { position: absolute; top: 12px; right: 8px; min-height: 20px; font-size: 10px; }
+.jobs-board footer { margin-top: 6px; color: #77767b; font-size: 12px; }
+#jobs-refresh { min-width: 88px; min-height: 28px; border: 1px solid #deddda; border-radius: 6px; background: white; color: #241f31; }
+@media (max-width: 680px) {
+  .jobs-content { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px; }
+  .jobs-board { grid-row: 1; }
+  .jobs-offers { height: min(260px, 35dvh); }
+  .jobs-detail, .jobs-detail-body { min-height: 0; }
+}
+
+#aircraft-inventory {
+  width: min(760px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+}
+.inventory-content {
+  display: grid;
+  grid-template-columns: minmax(0, 240fr) minmax(0, 464fr);
+  gap: 16px;
+  min-height: 510px;
+  padding: 20px;
+}
+.inventory-content :is(h3, p, ul) { margin: 0; }
+.inventory-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  text-align: center;
+}
+.inventory-icon { width: 96px; height: 96px; background: #e661001a; color: #a93600; }
+.inventory-icon::before { transform: scale(2); }
+.inventory-content p, #inventory-capacity { color: var(--text-secondary); font-size: 13px; }
+.inventory-hold { min-width: 0; }
+.inventory-hold .meter { height: 6px; margin: 12px 0 7px; }
+#inventory-empty { padding: 12px; }
+#inventory-cargo {
+  max-height: 412px;
+  overflow: auto;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+}
+#inventory-cargo:empty { display: none; }
+#inventory-cargo li + li { border-top: 1px solid var(--border-color); }
+#inventory-cargo button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 55px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#inventory-cargo button[aria-pressed="true"], #inventory-cargo button:hover { background: #3584e414; }
+#inventory-cargo .jobs-icon { width: 32px; height: 32px; }
+#inventory-cargo strong { display: block; font-size: 14px; }
+#inventory-cargo strong + span { color: var(--text-secondary); font-size: 12px; }
+@media (max-width: 680px) {
+  .inventory-content { grid-template-columns: 1fr; min-height: 0; }
+  .inventory-hold { grid-row: 1; }
+}
+
 #flight-dialog {
   width: min(420px, calc(100vw - 32px));
   inset: 16px 24px auto auto;
@@ -1204,9 +1478,6 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
 .airport-popup .popup-fly { width: 100%; margin-top: 11px; }
 
 /* ---------- Responsive ---------- */
-@media (max-width: 1279px) {
-  .hud { grid-template-columns: minmax(0, 2.15fr) repeat(3, minmax(0, 1fr)); }
-}
 @media (max-width: 1000px) {
   #game { height: auto; min-height: 100svh; overflow: visible; }
   .game-map { flex: none; height: 56vh; min-height: 360px; }
@@ -1229,6 +1500,7 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
   .time-pill { width: 220px; }
   .hud { grid-template-columns: 1fr; padding: 12px; gap: 10px; }
   .hud-card { height: auto; min-height: 0; }
+  .hud-card.delivery-card { min-height: 0; }
   #start { padding-top: 48px; }
   #claim { padding-top: 48px; }
   .claim-heading { font-size: 28px; }

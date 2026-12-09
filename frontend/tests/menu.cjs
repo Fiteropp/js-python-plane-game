@@ -6,7 +6,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 (async () => {
   const root = path.resolve(__dirname, "..");
-  const files = new Set(["index.html", "styles.css", "world.svg", "app.js", "game-data.js", "routes.js", "history.js"]);
+  const files = new Set(["index.html", "styles.css", "world.svg", "app.js", "game-data.js", "routes.js", "airport-jobs.js", "history.js"]);
   const server = http.createServer(async (req, res) => {
     const name = req.url === "/" ? "index.html" : req.url.slice(1);
     if (!files.has(name)) return res.writeHead(404).end();
@@ -72,7 +72,31 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await click("new");
     await page.locator("#game").waitFor();
     assert.equal(await page.locator("#fuel-value").innerText(), "64 / 200 L");
+    let jobsReads = 0;
+    await page.route("**/api/v1/games/flight-18/deliveries", route => {
+      jobsReads++;
+      if (jobsReads === 1) return route.fulfill({ status: 503, json: { error: "Delivery offers are unavailable." } });
+      return route.fulfill({ json: {
+        airport: { ident: "EFHK", name: "Helsinki Vantaa" }, game_time: 0,
+        state_version: 2, cargo_capacity: 250, cargo_available: 1,
+        offers: jobsReads === 2 ? [] : [{
+          id: "1", origin: "EFHK", destination: "EETN", distance_km: 101, difficulty: "easy",
+          expires_at_game_time: 120, time_limit: 118, reward_money: 350, reward_reputation: 1,
+          total_weight_kg: 4, cargo: [{ name: "Cargo", quantity: 2, weight_kg: 2, cargo_size: 1 }]
+        }]
+      } });
+    });
     await click("view-jobs");
+    await page.locator("#jobs-status").filter({ hasText: "Could not load delivery offers." }).waitFor();
+    await click("jobs-refresh");
+    await page.locator("#jobs-status").filter({ hasText: "No delivery jobs are available" }).waitFor();
+    assert(await page.locator("#jobs-accept").isHidden());
+    await click("jobs-refresh");
+    await page.locator("#jobs-accept-reason").filter({ hasText: "enough cargo space" }).waitFor();
+    assert(await page.locator("#jobs-accept").isDisabled());
+    await page.keyboard.press("Escape");
+    await click("pause");
+    await click("open-flights");
     await page.locator("#flight-dialog[open]").waitFor();
     assert(await page.locator('option[value="EVRA"]').isDisabled());
     await page.selectOption("#destination", "EETN");
@@ -134,7 +158,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await click("continue");
     await page.locator("#game").waitFor();
     assert.equal(await page.locator("#fuel-value").innerText(), "50 / 200 L");
-    await click("view-jobs");
+    await click("pause");
+    await click("open-flights");
     await page.locator("#flight-dialog[open]").waitFor();
     await page.selectOption("#destination", "EFHK");
     await click("fly");

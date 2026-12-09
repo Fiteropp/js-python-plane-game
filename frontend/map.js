@@ -697,6 +697,10 @@ const MapApp = (function() {
 
   function animateFlight(originIdent, destinationIdent, durationMs, onProgress) {
     return new Promise(resolve => {
+      // Respect the reduced-motion preference: jump straight to the arrival.
+      if (document.documentElement.classList.contains("reduce-motion")) {
+        durationMs = 0;
+      }
       const from = airportIndex[originIdent] || airportIndex[currentAirportIdent];
       const to = airportIndex[destinationIdent];
       const draw = Boolean(map && planeMarker && from && to);

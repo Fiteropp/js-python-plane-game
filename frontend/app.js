@@ -27,6 +27,8 @@ const screenFocus = {
   home: "play",
   start: "back",
   claim: "username",
+  settings: "regenerate-key",
+  pilot: "back",
   game: "pause"
 };
 
@@ -34,6 +36,8 @@ const screenLabels = {
   home: "Plane Survival",
   start: "Start Game",
   claim: "Claim Username",
+  settings: "Settings",
+  pilot: "Pilot Profile",
   game: "Plane Survival"
 };
 
@@ -93,7 +97,7 @@ function placeName(flight) {
  
 
 function showScreen(name) {
-  for (const id of ["home", "start", "claim", "game"]) {
+  for (const id of ["home", "start", "claim", "settings", "pilot", "game"]) {
     const section = byId(id);
     if (section) section.hidden = id !== name;
   }
@@ -102,7 +106,7 @@ function showScreen(name) {
   if (bar) bar.hidden = name === "game";
 
   const back = byId("back");
-  if (back) back.hidden = name !== "start" && name !== "claim";
+  if (back) back.hidden = name === "home" || name === "game";
 
   display("caption", screenLabels[name] || "Plane Survival");
 
@@ -122,8 +126,22 @@ function renderPilot() {
       : "Claim a username to save progress in the database."
   );
 
+  display("settings-pilot-name", account ? "@" + account.username : "Not signed in");
+  display(
+    "settings-pilot-detail",
+    account
+      ? "Signed in. Manage your recovery key and preferences below."
+      : "Claim a username from the start screen to save progress."
+  );
+
   const claimButton = byId("open-claim");
   if (claimButton) claimButton.hidden = Boolean(account);
+
+  const pilotButton = byId("open-pilot");
+  if (pilotButton) pilotButton.hidden = !account;
+
+  const settingsPilot = byId("settings-pilot-open");
+  if (settingsPilot) settingsPilot.disabled = !account;
 
   const signOut = byId("sign-out");
   if (signOut) signOut.hidden = !account;
@@ -1361,10 +1379,18 @@ async function loadProgress() {
   }
 }
 
-function showRecoveryKey(username, key) {
+function showRecoveryKey(username, key, message) {
+  const regenerated = Boolean(message);
+  display("recovery-title", regenerated ? "New recovery key" : "Username claimed!");
+  display(
+    "recovery-continue",
+    regenerated ? "Done" : "Continue to Game"
+  );
   display(
     "recovery-welcome",
-    "Welcome, @" + username + ". Your pilot profile is ready."
+    message
+      ? message + " Welcome, @" + username + "."
+      : "Welcome, @" + username + ". Your pilot profile is ready."
   );
 
   display("recovery-key-value", key);
@@ -1425,9 +1451,31 @@ function signOut() {
 
 byId("play").onclick = showStart;
 
+// Sub-screens opened from home or the start screen return to where they came from.
+let previousScreen = "home";
+
+function openSubScreen(name) {
+  const current = ["home", "start", "claim", "settings", "pilot"]
+    .find(id => !byId(id).hidden);
+  // Remember where to return to, without pushing a sub-screen onto itself.
+  if (current && current !== name) previousScreen = current;
+  renderPilot();
+  // Screen-specific setup lives in the screen modules (settings.js etc.).
+  const enter = name === "settings" ? window.showSettings
+    : name === "pilot" ? window.openPilotProfile
+      : null;
+  if (typeof enter === "function") {
+    enter(true);
+    return;
+  }
+  showScreen(name);
+}
+
 byId("back").onclick = () => {
-  if (!byId("claim").hidden) {
-    showStart();
+  if (["claim", "settings", "pilot"].includes(
+    ["home", "start", "claim", "settings", "pilot"].find(id => !byId(id).hidden)
+  )) {
+    showScreen(previousScreen);
   } else {
     showScreen("home");
   }
@@ -1436,7 +1484,9 @@ byId("back").onclick = () => {
 byId("new").onclick = () => openFlight("new");
 byId("continue").onclick = () => openFlight("continue");
 byId("start-over").onclick = startOver;
-byId("open-claim").onclick = showClaim;
+byId("open-claim").onclick = () => openSubScreen("claim");
+byId("open-settings").onclick = () => openSubScreen("settings");
+byId("open-pilot").onclick = () => openSubScreen("pilot");
 byId("sign-out").onclick = signOut;
 byId("claim-username").onclick = claimUsername;
 byId("load-progress").onclick = loadProgress;
@@ -1461,6 +1511,9 @@ byId("recovery-continue").onclick = () => {
   if (pendingNewFlight) {
     pendingNewFlight = false;
     openFlight("new");
+  } else if (!byId("settings").hidden || !byId("pilot").hidden) {
+    // Keep the pilot on the screen they were using after regenerating a key.
+    if (!byId("pilot").hidden) openPilotProfile();
   } else {
     showStart();
   }

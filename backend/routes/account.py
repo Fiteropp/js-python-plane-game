@@ -225,11 +225,33 @@ def me():
             if account is None:
                 return {"error": "UNAUTHENTICATED", "message": "Invalid player key"}, 401
             cursor.execute(
-                "SELECT id, username, display_name, is_local, created_at, last_login_at "
+                "SELECT id, username, display_name, is_local, created_at, last_login_at, "
+                "secret_key_rotated_at "
                 "FROM player_account WHERE id = %s",
                 (account["id"],),
             )
             row = cursor.fetchone()
+            # Aggregate the pilot's flights for the pilot profile screen.
+            cursor.execute(
+                "SELECT COUNT(*) AS games, "
+                "COALESCE(SUM(g.status = 'won'), 0) AS games_won, "
+                "COALESCE(SUM(g.status = 'lost'), 0) AS games_lost, "
+                "COALESCE(SUM(g.status = 'active'), 0) AS games_active, "
+                "COALESCE(SUM(p.total_distance_km), 0) AS total_distance_km, "
+                "COALESCE(SUM(p.total_flight_time), 0) AS total_flight_time, "
+                "COALESCE(SUM(g.cumulative_income), 0) AS total_income "
+                "FROM game AS g "
+                "LEFT JOIN plane AS p ON p.game_id = g.id "
+                "WHERE g.user_id = %s",
+                (account["id"],),
+            )
+            stats = cursor.fetchone() or {}
+            cursor.execute(
+                "SELECT MAX(reputation) AS best_reputation "
+                "FROM game WHERE user_id = %s",
+                (account["id"],),
+            )
+            best = cursor.fetchone() or {}
         return {
             "id": row["id"],
             "username": row["username"],
@@ -237,6 +259,58 @@ def me():
             "is_local": bool(row["is_local"]),
             "created_at": row["created_at"].isoformat() if row["created_at"] else None,
             "last_login_at": row["last_login_at"].isoformat() if row["last_login_at"] else None,
+            "key_rotated_at": row["secret_key_rotated_at"].isoformat()
+            if row["secret_key_rotated_at"] else None,
+            "stats": {
+                "games": int(stats.get("games") or 0),
+                "games_won": int(stats.get("games_won") or 0),
+                "games_lost": int(stats.get("games_lost") or 0),
+                "games_active": int(stats.get("games_active") or 0),
+                "total_distance_km": float(stats.get("total_distance_km") or 0),
+                "total_flight_time": int(stats.get("total_flight_time") or 0),
+                "total_income": float(stats.get("total_income") or 0),
+                "best_reputation": int(best.get("best_reputation") or 0),
+            },
+        }, 200
+    except pymysql.MySQLError:
+        return {"error": "database error"}, 500
+
+
+@account_bp.post("/rotate_key")
+def rotate_key():
+    """Issue a fresh recovery key for the authenticated pilot.
+
+    This works while the current key is still in hand: the caller proves
+    ownership with the bearer key, the old key stops working immediately, and
+    the new plaintext key is returned once. It cannot restore a *lost* key —
+    only the stored hash exists, so the UI is explicit about that.
+    """
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer ") or not auth_header[7:].strip():
+        return {"error": "UNAUTHENTICATED", "message": "Missing player key"}, 401
+
+    try:
+        db = get_db()
+        with db.cursor() as cursor:
+            account = _account_for_key(cursor, auth_header[7:])
+            if account is None:
+                return {"error": "UNAUTHENTICATED", "message": "Invalid player key"}, 401
+            if not account["is_active"]:
+                return {"error": "account disabled"}, 403
+
+            secret_hash, plain_key = generate_and_hash_key()
+            now = datetime.now(timezone.utc)
+            cursor.execute(
+                "UPDATE player_account SET secret_key_hash = %s, secret_key_prefix = %s, "
+                "secret_key_rotated_at = %s, failed_login_count = 0, locked_until = NULL "
+                "WHERE id = %s",
+                (secret_hash, key_prefix(plain_key), now, account["id"]),
+            )
+        db.commit()
+        return {
+            "username": account["username"],
+            "plain_key": plain_key,
+            "rotated_at": now.isoformat(),
         }, 200
     except pymysql.MySQLError:
         return {"error": "database error"}, 500

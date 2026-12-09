@@ -35,7 +35,7 @@ STARTER_AIRCRAFT = {
     "name": "Cessna 172",
     "manufacturer": "Cessna",
     "description": "Reliable single-engine starter aircraft.",
-    "cargo_capacity": 250,
+    "cargo_capacity": 15,
     "fuel_capacity": Decimal("180.00"),
     "speed_kmh": Decimal("220.00"),
     "fuel_burn_per_km": Decimal("0.1500"),
@@ -86,7 +86,7 @@ def _session_state(cursor, game_id):
         (game_id,),
     )
     deliveries = cursor.fetchall()
-    cargo = read_cargo(cursor, game["plane_id"])
+    cargo_items = read_cargo(cursor, game["plane_id"])
     offer_count = count_offers(cursor, game) if game["status"] == "active" else 0
     active_deliveries = [
         {
@@ -150,7 +150,7 @@ def _session_state(cursor, game_id):
         """,
         (game["plane_id"],),
     )
-    cargo = cursor.fetchone()
+    cargo_summary = cursor.fetchone()
 
     return {
         "id": game["id"],
@@ -196,7 +196,7 @@ def _session_state(cursor, game_id):
                 }
                 for row in installed_upgrades
             ],
-            "cargo_used": float(cargo["cargo_used"] or 0),
+            "cargo_used": float(cargo_summary["cargo_used"] or 0),
             "last_maintenance_game_time": game["last_maintenance_game_time"],
             "last_maintenance_condition_pct": (
                 float(game["last_maintenance_condition_pct"])
@@ -211,7 +211,10 @@ def _session_state(cursor, game_id):
             "sell_price": float(market["fuel_sell_price"]) if market else 0.0,
         },
         "delivery_offer_count": offer_count,
-        "cargo": {"items": cargo, "occupied_slots": occupied_cargo_slots(cargo)},
+        "cargo": {
+            "items": cargo_items,
+            "occupied_slots": occupied_cargo_slots(cargo_items),
+        },
         "active_deliveries": active_deliveries,
         "active_delivery": active_deliveries[0] if active_deliveries else None,
         "airport_access": [
@@ -364,10 +367,10 @@ def _ensure_session_catalog(cursor):
                 aircraft["upgrade_slots"],
             ),
         )
-    elif not model["active"]:
+    else:
         cursor.execute(
-            "UPDATE plane_model SET active = 1 WHERE code = %s",
-            (STARTER_AIRCRAFT_CODE,),
+            "UPDATE plane_model SET base_cargo_capacity = %s, active = 1 WHERE code = %s",
+            (aircraft["cargo_capacity"], STARTER_AIRCRAFT_CODE),
         )
 
     cursor.execute(

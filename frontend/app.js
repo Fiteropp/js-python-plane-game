@@ -1472,14 +1472,6 @@ byId("main-menu").onclick = () => {
   showScreen("home");
 };
 
-byId("view-jobs").onclick = () => {
-  if (typeof openFlightDialog === "function") {
-    openFlightDialog();
-  } else {
-    openService("Jobs");
-  }
-};
-
 byId("refuel").onclick = openFuelTrade;
 byId("service").onclick = service;
 byId("service-level")?.addEventListener("input", updateServicePreview);

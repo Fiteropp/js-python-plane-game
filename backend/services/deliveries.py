@@ -1,6 +1,6 @@
 import re
 from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
-from random import choices
+from random import choices, shuffle
 
 from services.actions import ActionError
 from services.flights import MAX_FLIGHT_DISTANCE_KM, airport_locked, flight_estimate
@@ -111,6 +111,7 @@ def refresh_offers(cursor, game_id):
     weights = [item["pool_weight"] for item in items]
     slots = OFFER_LIMIT - len(open_offers)
 
+    shuffle(airports)
     for destination in airports:
         ident = destination["ident"]
         if ident in excluded or airport_locked(access.get(ident), game["game_time"], visit_seq):

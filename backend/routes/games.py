@@ -56,7 +56,8 @@ def _session_state(cursor, game_id):
                p.fuel, p.fuel_capacity, p.condition_pct, p.cargo_capacity,
                p.speed_kmh, p.fuel_burn_per_km, p.status AS plane_status,
                p.total_flight_time, p.total_distance_km,
-               pm.repair_cost_per_point
+               p.last_maintenance_game_time, p.last_maintenance_condition_pct,
+               pm.repair_cost_per_point, pm.upgrade_slots, pm.maintenance_interval_game_time
         FROM game AS g
         JOIN airport AS a ON a.ident = g.location
         JOIN plane AS p ON p.game_id = g.id
@@ -125,6 +126,32 @@ def _session_state(cursor, game_id):
     )
     market = cursor.fetchone()
 
+    cursor.execute(
+        """
+        SELECT u.code, u.name, u.description, i.level,
+               u.cargo_capacity_bonus, u.fuel_capacity_bonus,
+               u.speed_bonus_pct, u.fuel_efficiency_bonus_pct,
+               u.condition_loss_reduction_pct
+        FROM plane_upgrade_installed AS i
+        JOIN plane_upgrade AS u ON u.id = i.upgrade_id
+        WHERE i.plane_id = %s
+        ORDER BY u.name
+        """,
+        (game["plane_id"],),
+    )
+    installed_upgrades = cursor.fetchall()
+
+    cursor.execute(
+        """
+        SELECT COALESCE(SUM(pi.quantity * i.weight_kg), 0) AS cargo_used
+        FROM plane_inventory AS pi
+        JOIN item AS i ON i.id = pi.item_id
+        WHERE pi.plane_id = %s
+        """,
+        (game["plane_id"],),
+    )
+    cargo = cursor.fetchone()
+
     return {
         "id": game["id"],
         "name": game["name"],
@@ -154,6 +181,30 @@ def _session_state(cursor, game_id):
             "repair_cost_per_point": float(game["repair_cost_per_point"]),
             "total_flight_time": game["total_flight_time"],
             "total_distance_km": float(game["total_distance_km"]),
+            "upgrade_slots": game["upgrade_slots"],
+            "upgrades": [
+                {
+                    "code": row["code"],
+                    "name": row["name"],
+                    "description": row["description"],
+                    "level": row["level"],
+                    "cargo_capacity_bonus": row["cargo_capacity_bonus"],
+                    "fuel_capacity_bonus": float(row["fuel_capacity_bonus"]),
+                    "speed_bonus_pct": float(row["speed_bonus_pct"]),
+                    "fuel_efficiency_bonus_pct": float(row["fuel_efficiency_bonus_pct"]),
+                    "condition_loss_reduction_pct": float(row["condition_loss_reduction_pct"]),
+                }
+                for row in installed_upgrades
+            ],
+            "cargo_used": float(cargo["cargo_used"] or 0),
+            "last_maintenance_game_time": game["last_maintenance_game_time"],
+            "last_maintenance_condition_pct": (
+                float(game["last_maintenance_condition_pct"])
+                if game["last_maintenance_condition_pct"] is not None else None
+            ),
+            "maintenance_interval_game_time": (
+                game["maintenance_interval_game_time"] or STARTER_AIRCRAFT["maintenance_interval"]
+            ),
         },
         "market": {
             "buy_price": float(market["fuel_buy_price"]) if market else 0.0,

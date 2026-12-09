@@ -658,7 +658,9 @@ async function confirmService() {
       const flight = {
         ...saved.flight,
         aircraft_condition: round2(repair.condition + repair.points),
-        money: round2(repair.money - repair.cost)
+        money: round2(repair.money - repair.cost),
+        last_maintenance_game_time: saved.flight.game_time,
+        last_maintenance_condition_pct: round2(repair.condition + repair.points)
       };
       next = saveFlight("local", flight);
     } else {
@@ -688,7 +690,7 @@ async function service() {
   openServiceDialog();
 }
 
-function showAircraftStats() {
+function showAircraftStatsLegacy() {
   if (!saved) return;
 
   const flight = saved.flight;
@@ -746,6 +748,97 @@ function renderDeliveries(flight) {
     row.append(summary, button);
     return row;
   }));
+}
+function showAircraftStats() {
+  if (!saved?.flight) return;
+  const flight = saved.flight;
+  const upgrades = Array.isArray(flight.upgrades) ? flight.upgrades : [];
+  const condition = Number(flight.aircraft_condition) || 0;
+  const fuel = Number(flight.fuel) || 0;
+  const fuelCapacity = Number(flight.fuel_capacity) || 0;
+  const speed = Number(flight.speed_kmh) || 0;
+  const burn = Number(flight.fuel_burn_per_km) || 0;
+  const cargoCapacity = Number(flight.cargo_capacity) || 0;
+  const cargoUsed = Number(flight.cargo_used) || 0;
+  const range = burn > 0 ? fuel / burn : 0;
+  const gameTime = Number(flight.game_time) || 0;
+  const interval = Number(flight.maintenance_interval_game_time) || 240;
+  const lastService = flight.last_maintenance_game_time == null ? null : Number(flight.last_maintenance_game_time);
+  const serviceRemaining = (lastService ?? 0) + interval - gameTime;
+  const duration = minutes => {
+    const total = Math.max(0, Math.floor(Number(minutes) || 0));
+    const days = Math.floor(total / 1440);
+    const hours = Math.floor(total % 1440 / 60);
+    const mins = total % 60;
+    return [days ? days + "d" : "", hours ? hours + "h" : "", mins + "m"].filter(Boolean).join(" ");
+  };
+  const displayId = (id, value) => display(id, value);
+
+  displayId("aircraft-name", flight.aircraft?.name || "Starter aircraft");
+  const model = flight.aircraft?.model;
+  displayId("aircraft-subtitle", [flight.aircraft?.manufacturer, model ? "Model " + model : "Aircraft configuration"].filter(Boolean).join(" · "));
+  const status = String(flight.aircraft_status || "active");
+  displayId("aircraft-status", status.charAt(0).toUpperCase() + status.slice(1));
+  byId("aircraft-status")?.classList.toggle("is-inactive", status !== "active");
+  displayId("aircraft-model-code", "");
+  displayId("aircraft-condition-chip", "Condition " + format(condition) + "%");
+  displayId("aircraft-cargo-chip", "Cargo " + format(cargoUsed) + " / " + format(cargoCapacity) + " kg");
+  displayId("aircraft-fuel-chip", "Fuel " + format(fuel) + " / " + format(fuelCapacity) + " L");
+  displayId("aircraft-speed-chip", "Speed " + format(speed) + " km/h");
+  displayId("aircraft-range-chip", "Range " + format(range) + " km");
+  displayId("aircraft-speed", format(speed) + " km/h");
+  displayId("aircraft-burn", formatDetailed(burn * 100) + " L / 100 km");
+  displayId("aircraft-range", format(range) + " km");
+  displayId("aircraft-cargo", format(cargoUsed) + " / " + format(cargoCapacity) + " kg");
+  displayId("aircraft-fuel", format(fuel) + " / " + format(fuelCapacity) + " L");
+  displayId("aircraft-upgrade-count", upgrades.length + " / " + format(flight.upgrade_slots || 0) + " installed");
+  displayId("aircraft-distance", format(flight.total_distance_km || 0) + " km");
+  displayId("aircraft-flight-time", duration(flight.total_flight_time || 0));
+  displayId("aircraft-last-service", lastService == null ? "Never serviced" : duration(gameTime - lastService) + " ago");
+
+  const list = byId("aircraft-upgrade-list");
+  if (list) {
+    list.replaceChildren();
+    if (!upgrades.length) {
+      const empty = document.createElement("li");
+      empty.className = "aircraft-empty-upgrades";
+      empty.textContent = "No upgrades installed";
+      list.append(empty);
+    }
+    for (const upgrade of upgrades) {
+      const row = document.createElement("li");
+      row.className = "aircraft-upgrade-row";
+      const label = document.createElement("span");
+      label.className = "aircraft-upgrade-name";
+      const icon = document.createElement("span");
+      icon.className = "aircraft-upgrade-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = "✦";
+      const name = document.createElement("span");
+      name.textContent = upgrade.name || upgrade.code || "Aircraft upgrade";
+      label.append(icon, name);
+      const bonus = document.createElement("span");
+      bonus.className = "aircraft-upgrade-bonus";
+      const bonusLabels = [
+        [upgrade.cargo_capacity_bonus, value => "+" + value + " cargo slots"],
+        [upgrade.fuel_capacity_bonus, value => "+" + format(value) + " L fuel"],
+        [upgrade.speed_bonus_pct, value => "+" + format(value) + "% speed"],
+        [upgrade.fuel_efficiency_bonus_pct, value => "−" + format(value) + "% fuel burn"],
+        [upgrade.condition_loss_reduction_pct, value => "−" + format(value) + "% wear"]
+      ];
+      const activeBonus = bonusLabels.find(([value]) => Number(value) > 0);
+      bonus.textContent = activeBonus ? activeBonus[1](Number(activeBonus[0])) : upgrade.description || "Installed";
+      row.append(label, bonus);
+      list.append(row);
+    }
+  }
+  const banner = byId("aircraft-service-due");
+  banner?.classList.toggle("is-overdue", serviceRemaining <= 0);
+  displayId("aircraft-service-message", serviceRemaining <= 0
+    ? "Service overdue by " + duration(-serviceRemaining) + " · Condition " + format(condition) + "%"
+    : "Next service due in " + duration(serviceRemaining) + " · Condition " + format(condition) + "%");
+  const dialog = byId("aircraft-dialog");
+  if (dialog && !dialog.open) dialog.showModal();
 }
 
 function showInventory() {

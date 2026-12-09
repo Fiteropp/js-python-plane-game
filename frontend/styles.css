@@ -180,22 +180,6 @@ h1 {
 small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12px; }
 #continue { flex: 0 0 160px; }
 #new { width: 160px; }
-#difficulty-hint {
-  margin-top: 8px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-.choices { padding: 0 16px; }
-.choices label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-}
-.choices label + label { border-top: 1px solid var(--border-color); }
-.choices label span { font-size: 15px; font-weight: 600; }
-.choices label small { font-weight: 400; }
-.choices input { width: 18px; height: 18px; accent-color: #3584e4; }
 .actions {
   display: flex;
   align-items: center;

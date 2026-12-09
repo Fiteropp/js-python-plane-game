@@ -27,7 +27,7 @@ games_bp = Blueprint("games", __name__)
 
 STARTING_AIRPORT = "EFHK"
 CREATE_GAME_LOCK = "plane-survival:create-game"
-STARTING_MONEY = Decimal("10000.00")
+STARTING_MONEY = Decimal("1000.00")
 STARTING_REPUTATION = 0
 STARTER_AIRCRAFT_CODE = "starter-c172"
 DEFAULT_GAME_NAME = "New game"

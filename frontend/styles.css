@@ -1248,69 +1248,115 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
 .menu-overlay .btn { width: 100%; height: 36px; }
 
 .trade-overlay {
-  width: min(440px, calc(100vw - 32px));
-  max-height: min(90vh, 760px);
+  width: min(520px, calc(100vw - 24px));
+  max-height: min(92vh, 820px);
+  max-width: none;
   overflow: auto;
 }
+.trade-body { display: grid; gap: 16px; padding: 18px 20px 20px; }
+.trade-label { color: var(--text-muted); font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+.trade-foot { color: var(--text-muted); font-size: 12px; }
 
 .trade-options {
-    display: flex;
-    gap: 12px;
-    margin: 20px 0;
-}
-
-.trade-options button {
-  flex: 1;
-  min-height: 40px;
-  padding: 8px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: #fff;
-  color: var(--text-primary);
-}
-
-.trade-options button.active {
-  border-color: var(--accent-blue);
-  background: var(--accent-blue);
-  color: #fff;
-}
-
-.fuel-prices,
-.transaction-summary,
-.balance-preview {
-  padding: 12px 14px;
-  margin: 12px 0;
-  border: 1px solid var(--border-color);
+  display: flex;
+  gap: 4px;
+  padding: 3px;
   border-radius: var(--radius-md);
   background: var(--surface);
 }
-
-.quantity-controls {
-  display: flex;
-  gap: 10px;
-  margin: 8px 0 16px;
+.trade-options button {
+  flex: 1;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.trade-options button.active {
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
 }
 
+.fuel-level { display: grid; gap: 7px; }
+.fuel-level-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.fuel-level-head div { display: grid; gap: 2px; }
+#current-fuel { color: var(--text-primary); font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fuel-level-track { height: 6px; border-radius: 3px; background: var(--border-color); overflow: hidden; }
+.fuel-level-track span { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent-blue); transition: width 150ms ease; }
+.fuel-level .trade-foot { display: flex; justify-content: space-between; }
+.fuel-level .trade-foot strong { color: var(--text-secondary); font-weight: 600; }
+
+.fuel-amount { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--border-color); }
+.fuel-amount-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fuel-full-button {
+  padding: 4px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--accent-blue-dark);
+  font-size: 12px;
+  font-weight: 600;
+}
+.fuel-full-button:hover:enabled { background: #f2f6fd; }
+.fuel-full-button:disabled { color: var(--text-muted); opacity: .6; }
+.fuel-amount-readout { display: flex; align-items: baseline; gap: 8px; }
+#refuel-amount { color: var(--text-primary); font-size: 32px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+#fuel-quantity { appearance: none; width: 100%; height: 16px; margin: 2px 0 0; background: transparent; accent-color: var(--accent-blue); }
+#fuel-quantity::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: var(--border-color); }
+#fuel-quantity::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -5px; border: 3px solid var(--accent-blue); border-radius: 50%; background: #fff; }
+#fuel-quantity::-moz-range-track { height: 8px; border-radius: 4px; background: var(--border-color); }
+#fuel-quantity::-moz-range-thumb { width: 14px; height: 14px; border: 3px solid var(--accent-blue); border-radius: 50%; background: #fff; }
+.fuel-slider-labels { display: flex; justify-content: space-between; color: var(--text-muted); font-size: 11px; }
+
+.quantity-controls { display: flex; gap: 8px; }
 .quantity-controls input {
-  width: 100%;
+  flex: 1;
   min-width: 0;
-  height: 40px;
+  height: 36px;
   border: 1px solid var(--border-color);
   border-radius: 6px;
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
-
 .quantity-controls button {
   min-width: 40px;
   border: 1px solid var(--border-color);
   border-radius: 6px;
   background: #fff;
+  font-size: 18px;
+  line-height: 1;
 }
+.quantity-controls button:hover:enabled { background: #fafafa; }
 
-.transaction-summary strong,
-.balance-preview strong {
-  color: var(--accent-blue-dark);
+.trade-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
 }
+.trade-summary div { display: grid; align-content: center; gap: 3px; padding: 0 12px; border-right: 1px solid var(--border-color); }
+.trade-summary div:first-child { padding-left: 0; }
+.trade-summary div:last-child { padding-right: 0; border-right: 0; }
+.trade-summary strong { color: var(--text-primary); font-size: 15px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trade-summary div:nth-child(2) strong { font-size: 16px; }
+.trade-summary div:last-child strong { color: var(--text-secondary); font-size: 13px; }
+
+.balance-preview {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+.balance-preview p { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-size: 12px; }
+.balance-preview p .trade-label { flex: 0 0 48px; }
+.balance-preview p span, .balance-preview p strong { font-variant-numeric: tabular-nums; }
+.balance-preview strong { color: var(--text-primary); font-weight: 700; }
 
 .error-message {
   color: #a51d2d;
@@ -1319,10 +1365,8 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
   border-radius: 8px;
 }
 
-#confirm-trade {
-  width: 100%;
-  margin-top: 8px;
-}
+.trade-status { color: var(--text-secondary); font-size: 13px; }
+#confirm-trade { width: 100%; height: 40px; font-size: 15px; }
 
 #service-dialog { width: min(354px, calc(100vw - 32px)); }
 .service-overlay .overlay-header { justify-content: center; padding: 6px 16px; position: relative; }

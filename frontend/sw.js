@@ -1,6 +1,6 @@
 // !!! Bump this version whenever shell files change so the new worker installs a
 // fresh cache and old caches are removed on activation.
-const CACHE_NAME = 'plane-survival-shell-v26-aircraft-upgrades';
+const CACHE_NAME = 'plane-survival-shell-v27-refuel-redesign';
 const TILE_CACHE_NAME = 'plane-survival-tile-cache-v1';
 const MAX_TILES = 500;
 const CACHE_DURATION = 30 * 24 * 60 * 60 * 1000; // 30 days

@@ -182,7 +182,7 @@
           <div class="airport-actions">
             <span class="jobs-status"><span id="jobs-status-dot" class="status-dot"></span><span id="jobs-status-label">No jobs available</span></span>
             <button id="view-jobs" class="btn btn-primary btn-sm">View jobs</button>
-            <button id="refuel" class="btn btn-sm">Fuel Market</button>
+            <button id="refuel" class="btn btn-sm">Refuel</button>
             <button id="service" class="btn btn-sm">Service</button>
           </div>
         </div>
@@ -578,84 +578,74 @@
 
 
   <dialog id="fuel-trade" class="overlay trade-overlay" aria-labelledby="fuel-trade-title">
+      <header class="jobs-header">
+          <h2 id="fuel-trade-title">Refuel</h2>
+          <button type="button" class="jobs-close" data-close="fuel-trade" aria-label="Close Refuel">×</button>
+      </header>
 
-      <div class="overlay-header">
-          <h2 id="fuel-trade-title">Fuel Market</h2>
-          <button class="icon-button" type="button" data-close="fuel-trade" aria-label="Close">×</button>
-      </div>
+      <div class="overlay-body trade-body">
 
-      <div class="overlay-body">
-
-          <div class="trade-options">
-              <button id="trade-buy" class="active" type="button" aria-pressed="true">
-                  Buy Fuel
-              </button>
-
-              <button id="trade-sell" type="button" aria-pressed="false">
-                  Sell Fuel
-              </button>
+          <div class="trade-options" role="group" aria-label="Transaction type">
+              <button id="trade-buy" class="active" type="button" aria-pressed="true">Buy fuel</button>
+              <button id="trade-sell" type="button" aria-pressed="false">Sell fuel</button>
           </div>
 
-          <div class="fuel-prices">
-              <p>Buy price: <strong id="buy-price">—</strong></p>
-              <p>Sell price: <strong id="sell-price">—</strong></p>
+          <div class="fuel-level">
+              <div class="fuel-level-head">
+                  <div>
+                      <span class="trade-label">Current fuel</span>
+                      <strong id="current-fuel">—</strong>
+                  </div>
+                  <span class="jobs-pill jobs-blue" id="fuel-level-pct">—</span>
+              </div>
+              <div class="fuel-level-track" aria-hidden="true"><span id="fuel-level-fill"></span></div>
+              <p class="trade-foot"><span>Buy <strong id="buy-price">—</strong></span><span>Sell <strong id="sell-price">—</strong></span></p>
           </div>
 
-          <label for="fuel-quantity">
-              Fuel quantity (litres)
-          </label>
-
-          <div class="quantity-controls">
-              <button id="quantity-minus" type="button" aria-label="Decrease quantity">−</button>
-
-              <input
-                  id="fuel-quantity"
-                  type="number"
-                  min="1"
-                  step="1"
-                  value="10"
-              >
-
-              <button id="quantity-plus" type="button" aria-label="Increase quantity">+</button>
+          <div class="fuel-amount">
+              <div class="fuel-amount-head">
+                  <span class="trade-label">Refuel amount</span>
+                  <button type="button" class="fuel-full-button" id="refuel-full">Full tank</button>
+              </div>
+              <div class="fuel-amount-readout">
+                  <strong id="refuel-amount">0 L</strong>
+                  <span id="refuel-hint" class="trade-foot">—</span>
+              </div>
+              <input id="fuel-quantity" type="range" min="0" max="0" step="1" value="0" aria-label="Refuel amount (litres)">
+              <div class="fuel-slider-labels">
+                  <span>0 L</span>
+                  <span id="refuel-max">Max 0 L</span>
+              </div>
+              <div class="quantity-controls">
+                  <button id="quantity-minus" type="button" aria-label="Decrease quantity">−</button>
+                  <input id="fuel-quantity-exact" type="number" min="0" step="1" value="0" aria-label="Refuel amount (litres)">
+                  <button id="quantity-plus" type="button" aria-label="Increase quantity">+</button>
+              </div>
           </div>
 
-          <div class="transaction-summary">
-              <p>Unit price:
-                  <strong id="unit-price">—</strong>
-              </p>
-
-              <p>Total transaction:
-                  <strong id="transaction-total">—</strong>
-              </p>
+          <div class="trade-summary" aria-live="polite">
+              <div><span class="trade-label">Unit price</span><strong id="unit-price">—</strong></div>
+              <div><span class="trade-label">Total</span><strong id="transaction-total">—</strong></div>
+              <div><span class="trade-label">Balance after</span><strong id="projected-money">—</strong></div>
           </div>
 
           <div class="balance-preview">
-              <h3>Projected balances</h3>
-
               <p>
-                  Money:
-                  <span id="current-money">—</span>
-                  →
-                  <strong id="projected-money">—</strong>
-              </p>
-
-              <p>
-                  Fuel:
-                  <span id="current-fuel">—</span>
-                  →
+                  <span class="trade-label">Fuel</span>
+                  <span id="current-fuel-copy">—</span> →
                   <strong id="projected-fuel">—</strong>
+              </p>
+              <p>
+                  <span class="trade-label">Money</span>
+                  <span id="current-money">—</span> →
+                  <strong id="projected-money-copy">—</strong>
               </p>
           </div>
 
           <p id="trade-error" class="error-message" role="alert" hidden></p>
+          <p id="trade-status" role="status" class="trade-status"></p>
 
-          <p id="trade-status" role="status">
-              Review your transaction.
-          </p>
-
-          <button id="confirm-trade" class="blue" type="button">
-              Confirm Transaction
-          </button>
+          <button id="confirm-trade" class="blue" type="button">Review transaction</button>
 
       </div>
   </dialog>

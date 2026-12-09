@@ -894,12 +894,25 @@ def list_games():
     if not player_key:
         return jsonify({"error": "UNAUTHENTICATED", "message": "Missing or invalid Authorization header"}), 401
 
+    # The client may state which pilot it expects to be signed in as. Refuse
+    # rather than return a different account's games so a mismatched local
+    # account can never silently play someone else's save.
+    expected_username = (request.args.get("username") or "").strip()
+    if len(expected_username) > 40:
+        return jsonify({"error": "UNAUTHENTICATED", "message": "Invalid player key"}), 401
+
     try:
         conn = get_db()
         with conn.cursor() as cursor:
             account = _find_account(cursor, player_key)
             if account is None:
                 return jsonify({"error": "UNAUTHENTICATED", "message": "Invalid player key"}), 401
+            if expected_username and account["username"] != expected_username:
+                return jsonify({
+                    "error": "ACCOUNT_MISMATCH",
+                    "code": "ACCOUNT_MISMATCH",
+                    "message": "This player key belongs to a different pilot.",
+                }), 403
 
             cursor.execute(
                 """

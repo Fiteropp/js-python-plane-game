@@ -29,7 +29,7 @@
             <svg class="row-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="9" width="2.5" height="5" rx=".6"/><rect x="6.75" y="5" width="2.5" height="9" rx=".6"/><rect x="11.5" y="2" width="2.5" height="12" rx=".6"/></svg>
             Leaderboards <span>›</span>
           </button>
-          <button disabled>
+          <button type="button" id="open-settings">
             <svg class="row-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 4h5M11 4h3M2 12h3M9 12h5"/><circle cx="9" cy="4" r="2"/><circle cx="7" cy="12" r="2"/></svg>
             Settings <span>›</span>
           </button>
@@ -76,6 +76,7 @@
           <small id="pilot-detail">Claim a username to save progress in the database.</small>
         </div>
         <button id="open-claim" class="link-button" type="button">Claim username</button>
+        <button id="open-pilot" class="link-button" type="button" hidden>Pilot profile</button>
         <button id="sign-out" class="link-button" type="button" hidden>Sign out</button>
       </div>
       <h2>Saved Flight</h2>
@@ -127,6 +128,87 @@
           <p>Your recovery key is shown once after claiming. Keep it safe — it restores and syncs your progress on any device.</p>
         </div>
         <p id="claim-message" role="status"></p>
+      </div>
+    </section>
+
+    <section id="settings" hidden>
+      <div class="settings-wrap">
+        <h2 class="claim-heading">Settings</h2>
+        <p class="claim-subtitle">Manage your pilot profile, recovery key and preferences.</p>
+
+        <div class="card settings-profile" id="settings-profile-card">
+          <div class="pilot-avatar" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5L21 16z"/></svg>
+          </div>
+          <div class="pilot-header-copy">
+            <strong id="settings-pilot-name">Not signed in</strong>
+            <small id="settings-pilot-detail">Claim a username to save progress in the database.</small>
+          </div>
+          <button id="settings-pilot-open" class="btn" type="button">View profile</button>
+        </div>
+
+        <h3 class="settings-heading">Recovery key</h3>
+        <div class="card settings-block settings-list">
+          <div class="settings-row">
+            <div class="row-copy">
+              <strong>Recovery key</strong>
+              <small>Used to load this pilot on another device.</small>
+            </div>
+            <button id="regenerate-key" class="btn" type="button">Generate new key</button>
+          </div>
+          <div class="settings-row-text">
+            <p class="settings-text">
+              Generating a new key immediately disables the current one. If you are signed out
+              and have lost your key, a new one cannot be recovered for this pilot.
+            </p>
+            <span id="regenerate-status" class="claim-hint" role="status"></span>
+          </div>
+        </div>
+
+        <h3 class="settings-heading">Preferences</h3>
+        <div class="card settings-block settings-list">
+          <label class="settings-toggle" for="pref-reduced-motion">
+            <span class="row-copy"><strong>Reduce motion</strong><small>Turn off map and flight animations.</small></span>
+            <input id="pref-reduced-motion" type="checkbox">
+          </label>
+        </div>
+
+        <h3 class="settings-heading">About</h3>
+        <div class="card settings-block settings-list">
+          <div class="settings-row">
+            <div class="row-copy"><strong>Plane Survival</strong><small id="settings-version">Version —</small></div>
+            <button id="settings-reset" class="text-button" type="button">Clear saved flight</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="pilot" hidden>
+      <div class="settings-wrap">
+        <div class="pilot-header-card">
+          <div class="pilot-avatar" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5L21 16z"/></svg>
+          </div>
+          <div class="pilot-header-copy">
+            <strong id="pilot-card-name">Not signed in</strong>
+            <small id="pilot-card-handle">@—</small>
+          </div>
+          <span id="pilot-card-status" class="pilot-status">Guest</span>
+        </div>
+
+        <div id="pilot-loading" class="pilot-loading" role="status">Loading pilot details…</div>
+        <div id="pilot-content" hidden>
+          <h3 class="settings-heading">Career</h3>
+          <div class="pilot-stat-grid" id="pilot-stats"></div>
+          <h3 class="settings-heading">Account</h3>
+          <div class="card settings-block settings-list">
+            <div class="settings-row"><span>Username</span><strong id="pilot-username">—</strong></div>
+            <div class="settings-row"><span>Member since</span><strong id="pilot-created">—</strong></div>
+            <div class="settings-row"><span>Last sign-in</span><strong id="pilot-last-login">—</strong></div>
+            <div class="settings-row"><span>Recovery key</span><strong id="pilot-key-rotated">—</strong></div>
+          </div>
+        </div>
+        <p id="pilot-message" role="status"></p>
       </div>
     </section>
 
@@ -668,6 +750,7 @@
   <script src="./vendor/leaflet-markercluster/leaflet.markercluster.js"></script>
   <script src="./game-data.js"></script>
   <script src="./app.js"></script>
+  <script src="./settings.js"></script>
   <script src="./map.js"></script>
   <script src="./routes.js"></script>
   <script src="./airport-jobs.js"></script>

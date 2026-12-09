@@ -37,7 +37,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
       username: "TestPilot", playerKey: "test-recovery-key" })));
     await page.route("**/api/airports", r => r.fulfill({ json: { airports: [
       { ident: "EFHK", name: "Helsinki Vantaa", latitude_deg: 60.31, longitude_deg: 24.96, is_active: 1 } ] } }));
-    await page.route("**/api/v1/games", r => r.request().method() === "POST"
+    await page.route("**/api/v1/games**", r => r.request().method() === "POST"
       ? r.fulfill({ status: 201, json: currentFlight })
       : r.fulfill({ json: [{ id: "flight-18", status: "active" }] }));
     await page.route("**/api/v1/games/flight-18", r => r.fulfill({ json: currentFlight }));

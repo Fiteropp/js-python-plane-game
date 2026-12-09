@@ -14,6 +14,18 @@
   let acceptError = "";
   let pendingCommand;
 
+  // Called when the pilot signs out or starts over: the board, the selected
+  // offer and the pending accept command all belong to the previous flight.
+  window.resetJobsBoard = function resetJobsBoard() {
+    board = undefined;
+    selectedId = undefined;
+    loading = false;
+    accepting = false;
+    loadError = "";
+    acceptError = "";
+    pendingCommand = undefined;
+  };
+
   function element(tag, text, className) {
     const node = document.createElement(tag);
     if (text) node.textContent = text;

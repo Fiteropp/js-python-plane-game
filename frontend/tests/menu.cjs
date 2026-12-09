@@ -6,7 +6,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 (async () => {
   const root = path.resolve(__dirname, "..");
-  const files = new Set(["index.html", "styles.css", "world.svg", "app.js", "game-data.js", "routes.js", "airport-jobs.js",
+  const files = new Set(["index.html", "styles.css", "world.svg", "app.js", "settings.js", "game-data.js", "routes.js", "airport-jobs.js",
     "history.js", "leaderboard.js", "aircraft-upgrades.js"]);
   const server = http.createServer(async (req, res) => {
     const name = req.url === "/" ? "index.html" : req.url.slice(1);

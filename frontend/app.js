@@ -1,11 +1,15 @@
-
 "use strict";
 
 const byId = id => document.getElementById(id);
+const displayValues = new Map();
 
 function display(id, value) {
   const element = byId(id);
-  if (element) element.textContent = value;
+  if (element) {
+    displayValues.set(element, String(value));
+    element.dataset.localizedDisplay = "true";
+    element.textContent = translateText(String(value));
+  }
 }
 
 const format = value =>
@@ -27,14 +31,16 @@ const screenFocus = {
   home: "play",
   start: "back",
   claim: "username",
-  game: "pause"
+  game: "pause",
+  settings: "language-select"
 };
 
 const screenLabels = {
   home: "Plane Survival",
   start: "Start Game",
   claim: "Claim Username",
-  game: "Plane Survival"
+  game: "Plane Survival",
+  settings: "Settings"
 };
 
 let saved = null;
@@ -44,9 +50,7 @@ let pendingNewFlight = false;
 let usernameCheckTimer = null;
 let tradeType = "buy";
 
- 
 // GAME HELPERS
-
 
 function formatGameTime(minutes) {
   const total = Math.max(0, Math.floor(Number(minutes) || 0));
@@ -88,12 +92,10 @@ function placeName(flight) {
   return flight.location?.ident || "—";
 }
 
- 
 // SCREEN MANAGEMENT
- 
 
 function showScreen(name) {
-  for (const id of ["home", "start", "claim", "game"]) {
+  for (const id of ["home", "start", "claim", "game", "settings"]) {
     const section = byId(id);
     if (section) section.hidden = id !== name;
   }
@@ -108,6 +110,177 @@ function showScreen(name) {
 
   const target = byId(screenFocus[name]);
   if (target && !target.disabled) target.focus();
+}
+
+// SETTINGS AND LOCALIZATION
+
+let screenBeforeSettings = "home";
+const LANGUAGE_STORAGE_KEY = "plane-survival-language";
+
+const translations = {
+  "Plane Survival": "Plane Survival",
+  "Play": "Pelaa",
+  "Settings": "Asetukset",
+  "Leaderboards": "Tulostaulukko",
+  "Back": "Takaisin",
+  "Customize your game experience.": "Muokkaa pelikokemustasi.",
+  "Language": "Kieli",
+  "Start Game": "Aloita peli",
+  "Not signed in": "Et ole kirjautunut sisään",
+  "Claim a username to save progress in the database.": "Luo käyttäjänimi tallentaaksesi pelin edistymisen.",
+  "Claim username": "Luo käyttäjänimi",
+  "Sign out": "Kirjaudu ulos",
+  "Saved Flight": "Tallennettu lento",
+  "No saved flight": "Ei tallennettua lentoa",
+  "Start a new flight below.": "Aloita uusi lento alta.",
+  "Continue": "Jatka",
+  "Aircraft": "Lentokone",
+  "Starter aircraft": "Aloituslentokone",
+  "Assigned at departure": "Määritetään lähdettäessä",
+  "New Flight": "Uusi lento",
+  "Casual": "Rentouttava",
+  "Standard": "Normaali",
+  "Realistic": "Realistinen",
+  "Generous fuel and cheaper repairs": "Runsaasti polttoainetta ja edullisemmat korjaukset",
+  "Balanced economy and weather": "Tasapainoinen talous ja sää",
+  "Harsh weather and tight margins": "Vaikeat sääolosuhteet ja niukat resurssit",
+  "Difficulty affects fuel and payouts": "Vaikeustaso vaikuttaa polttoaineeseen ja palkkioihin",
+  "Start Over...": "Aloita alusta...",
+  "Start New Flight": "Aloita uusi lento",
+  "Claim your callsign": "Luo lentäjän kutsutunnus",
+  "Register a pilot name or restore progress with a recovery key.": "Rekisteröi lentäjän nimi tai palauta edistyminen palautusavaimella.",
+  "Username": "Käyttäjänimi",
+  "Claim Username": "Luo käyttäjänimi",
+  "Recovery key": "Palautusavain",
+  "Load Progress": "Lataa edistyminen",
+  "Event Log": "Tapahtumaloki",
+  "Fuel": "Polttoaine",
+  "Player": "Pelaaja",
+  "Balance": "Saldo",
+  "Active delivery": "Aktiivinen toimitus",
+  "No active delivery.": "Ei aktiivista toimitusta.",
+  "Current Airport": "Nykyinen lentokenttä",
+  "View jobs": "Näytä tehtävät",
+  "Fuel Market": "Polttoainemarkkinat",
+  "Service": "Huolto",
+  "Resume": "Jatka",
+  "Flight destinations": "Lentokohteet",
+  "Main menu": "Päävalikko",
+  "Victory!": "Voitto!",
+  "GAME OVER": "PELI PÄÄTTYI",
+  "Open Log": "Avaa loki",
+  "New Game": "Uusi peli",
+  "Main Menu": "Päävalikko",
+  "Buy Fuel": "Osta polttoainetta",
+  "Sell Fuel": "Myy polttoainetta",
+  "Confirm Transaction": "Vahvista tapahtuma",
+  "Projected balances": "Ennustetut saldot",
+  "Final Statistics": "Lopputilastot",
+  "Money:": "Rahat:",
+  "Fuel:": "Polttoaine:",
+  "Aircraft condition:": "Lentokoneen kunto:",
+  "Reputation:": "Maine:",
+  "Final airport:": "Viimeinen lentokenttä:",
+  "Game history": "Pelihistoria",
+  "Load more": "Lataa lisää",
+  "Retry": "Yritä uudelleen",
+  "Available": "Käytettävissä",
+  "Already taken": "Käyttäjänimi on jo varattu",
+  "No events yet": "Ei tapahtumia vielä"
+};
+
+function readLanguagePreference() {
+  try {
+    return localStorage.getItem(LANGUAGE_STORAGE_KEY) === "fi" ? "fi" : "en";
+  } catch {
+    return "en";
+  }
+}
+
+function saveLanguagePreference(language) {
+  try {
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+  } catch {
+    // Language still works for this session.
+  }
+}
+
+let currentLanguage = readLanguagePreference();
+
+const originalTextNodes = new WeakMap();
+const originalAttributes = new WeakMap();
+
+function translateText(value) {
+  const text = String(value);
+  return currentLanguage === "fi" ? (translations[text] || text) : text;
+}
+
+function applyTranslations(root = document.body) {
+  // Re-render text assigned through display(), including dynamic values.
+  for (const [element, original] of displayValues) {
+    if (element.isConnected) element.textContent = translateText(original);
+    else displayValues.delete(element);
+  }
+
+  // Translate static HTML text while retaining its original English text,
+  // so switching back to English works reliably.
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+
+  for (const node of nodes) {
+    if (node.parentElement?.closest("[data-localized-display='true']")) continue;
+    if (!originalTextNodes.has(node)) {
+      originalTextNodes.set(node, node.textContent);
+    }
+    const original = originalTextNodes.get(node);
+    const trimmed = original.trim();
+    if (!trimmed) continue;
+    const translated = translateText(trimmed);
+    node.textContent = original.replace(trimmed, translated);
+  }
+
+  root.querySelectorAll("[placeholder], [aria-label], [title]").forEach(element => {
+    let originals = originalAttributes.get(element);
+    if (!originals) {
+      originals = {};
+      for (const attribute of ["placeholder", "aria-label", "title"]) {
+        if (element.hasAttribute(attribute)) {
+          originals[attribute] = element.getAttribute(attribute);
+        }
+      }
+      originalAttributes.set(element, originals);
+    }
+    for (const [attribute, original] of Object.entries(originals)) {
+      element.setAttribute(attribute, translateText(original));
+    }
+  });
+}
+
+function openSettings() {
+  const visibleScreen = ["home", "start", "claim", "game"]
+    .find(id => !byId(id)?.hidden);
+
+  screenBeforeSettings = visibleScreen || "home";
+
+  const menu = byId("menu");
+  if (menu?.open) menu.close();
+
+  const languageSelect = byId("language-select");
+  if (languageSelect) languageSelect.value = currentLanguage;
+
+  showScreen("settings");
+}
+
+function closeSettings() {
+  showScreen(screenBeforeSettings);
+}
+
+function changeLanguage(language) {
+  currentLanguage = language === "fi" ? "fi" : "en";
+  saveLanguagePreference(currentLanguage);
+  document.documentElement.lang = currentLanguage;
+  applyTranslations();
 }
 
 function renderPilot() {
@@ -212,9 +385,7 @@ function showClaim() {
   byId("username").focus();
 }
 
- 
 // EVENT LOG
- 
 
 function renderEvents() {
   const list = byId("event-log");
@@ -225,7 +396,7 @@ function renderEvents() {
   if (!events.length) {
     const empty = document.createElement("li");
     empty.className = "event-empty";
-    empty.textContent = "No events yet";
+    empty.textContent = translateText("No events yet");
     list.append(empty);
     return;
   }
@@ -234,7 +405,7 @@ function renderEvents() {
     const row = document.createElement("li");
 
     const label = document.createElement("span");
-    label.textContent = event.text;
+    label.textContent = translateText(event.text);
     row.append(label);
 
     if (event.amount) {
@@ -257,9 +428,7 @@ function addEvent(text, amount = "", tone = "") {
   renderEvents();
 }
 
- 
 // GAME PANEL
- 
 
 function updatePanel(flight) {
   if (!flight) return;
@@ -369,9 +538,7 @@ function updatePanel(flight) {
   }
 }
 
- 
 // AIRPORT SERVICES
- 
 
 function showInfo(title, text) {
   display("service-title", title);
@@ -807,9 +974,7 @@ function showInventory() {
   );
 }
 
- 
 // FUEL TRADING
- 
 
 function calculateTrade() {
   if (!saved?.flight) {
@@ -915,7 +1080,7 @@ function updateTradePreview(clearTransactionError = true) {
 
   if (errorElement) {
     if (trade.error) {
-      errorElement.textContent = trade.error;
+      errorElement.textContent = translateText(trade.error);
       errorElement.hidden = false;
     } else if (clearTransactionError) {
       errorElement.textContent = "";
@@ -940,6 +1105,7 @@ function setTradeType(type) {
     buyButton.classList.toggle("active", type === "buy");
     buyButton.setAttribute("aria-pressed", String(type === "buy"));
   }
+
   if (sellButton) {
     sellButton.classList.toggle("active", type === "sell");
     sellButton.setAttribute("aria-pressed", String(type === "sell"));
@@ -969,6 +1135,7 @@ async function confirmTrade() {
         fuel: round2(trade.fuel + direction * trade.quantity),
         money: round2(trade.projectedMoney)
       };
+
       saved = saveFlight("local", nextFlight);
       updatePanel(nextFlight);
       window.MapApp?.setFlight(nextFlight);
@@ -1010,7 +1177,7 @@ async function confirmTrade() {
 
     if (errorElement) {
       errorElement.hidden = false;
-      errorElement.textContent = error.message || "Transaction failed.";
+      errorElement.textContent = translateText(error.message || "Transaction failed.");
     }
   } finally {
     updateTradePreview(false);
@@ -1041,10 +1208,7 @@ function openFuelTrade() {
 
   updateTradePreview();
 }
-
- 
 // GAME RESULTS
- 
 
 function getCompletionReason(flight) {
   switch (flight.end_reason) {
@@ -1093,9 +1257,7 @@ function showGameResult(flight) {
   if (!result.open) result.showModal();
 }
 
- 
 // FLIGHT MANAGEMENT
- 
 
 async function openFlight(action) {
   if (pending) return;
@@ -1157,9 +1319,7 @@ async function openFlight(action) {
   }
 }
 
- 
 // USERNAME AND ACCOUNT
- 
 
 function usernameLooksValid(value) {
   return /^[A-Za-z0-9_]{3,20}$/.test(value);
@@ -1177,26 +1337,28 @@ async function checkUsernameAvailability() {
 
   if (!usernameLooksValid(value)) {
     status.textContent =
-      "3–20 characters · letters, numbers and underscores";
+      translateText("3–20 characters · letters, numbers and underscores");
     status.className = "username-status invalid";
     return;
   }
 
-  status.textContent = "Checking…";
+  status.textContent = translateText("Checking…");
   status.className = "username-status";
 
   try {
     await checkUsername(value);
 
     if (byId("username").value.trim() === value) {
-      status.textContent = "Available";
+      status.textContent = translateText("Available");
       status.className = "username-status available";
     }
   } catch (error) {
     if (byId("username").value.trim() !== value) return;
 
     status.textContent =
-      error.status === 409 ? "Already taken" : error.message;
+      error.status === 409
+        ? translateText("Already taken")
+        : error.message;
 
     status.className = "username-status invalid";
   }
@@ -1297,7 +1459,7 @@ async function copyRecoveryKey() {
 }
 
 async function startOver() {
-  if (!window.confirm("Delete the saved flight and start over?")) return;
+  if (!window.confirm(translateText("Delete the saved flight and start over?"))) return;
 
   try {
     if (saved?.source === "server" && saved.flight?.id) {
@@ -1319,7 +1481,7 @@ async function startOver() {
 function signOut() {
   if (
     !window.confirm(
-      "Sign out? You need the recovery key to load this pilot again."
+      translateText("Sign out? You need the recovery key to load this pilot again.")
     )
   ) {
     return;
@@ -1335,9 +1497,7 @@ function signOut() {
   showStart();
 }
 
- 
 // EVENT HANDLERS
- 
 
 byId("play").onclick = showStart;
 
@@ -1385,11 +1545,25 @@ byId("recovery-continue").onclick = () => {
 byId("pause").onclick = () => byId("menu").showModal();
 byId("resume").onclick = () => byId("menu").close();
 
+byId("open-settings")?.addEventListener("click", openSettings);
+byId("pause-settings")?.addEventListener("click", openSettings);
+byId("settings-back")?.addEventListener("click", closeSettings);
+
+const languageSelect = byId("language-select");
+
+if (languageSelect) {
+  languageSelect.value = currentLanguage;
+  document.documentElement.lang = currentLanguage;
+
+  languageSelect.addEventListener("change", () => {
+    changeLanguage(languageSelect.value);
+  });
+}
+
 byId("main-menu").onclick = () => {
   byId("menu").close();
   showScreen("home");
 };
-
 byId("view-jobs").onclick = () => {
   if (typeof openFlightDialog === "function") {
     openFlightDialog();
@@ -1414,8 +1588,6 @@ byId("view-stats").onclick = showAircraftStats;
 byId("open-inventory").onclick = showInventory;
 
 // Fuel trading controls.
-// These are optional so the rest of the app still loads if the
-// trading dialog has not yet been added to index.html.
 
 byId("trade-buy")?.addEventListener("click", () => {
   setTradeType("buy");
@@ -1446,9 +1618,6 @@ byId("quantity-plus")?.addEventListener("click", () => {
 });
 
 byId("confirm-trade")?.addEventListener("click", confirmTrade);
-
-// Add a button with id="open-fuel-trade" in index.html
-// if you want a separate button to open the trading dialog.
 
 byId("open-fuel-trade")?.addEventListener("click", openFuelTrade);
 
@@ -1486,9 +1655,7 @@ document.addEventListener("keydown", event => {
   }
 });
 
- 
 // BACKEND HEALTH CHECK
- 
 
 async function checkHealth() {
   try {
@@ -1505,6 +1672,16 @@ async function checkHealth() {
     console.warn("Backend offline:", err.message);
   }
 }
+
+// INITIALIZE
+
+document.documentElement.lang = currentLanguage;
+
+if (languageSelect) {
+  languageSelect.value = currentLanguage;
+}
+
+applyTranslations();
 
 renderEvents();
 checkHealth();

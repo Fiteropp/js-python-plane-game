@@ -25,16 +25,48 @@
         <h1><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5L21 16z"/></svg></span> Plane Survival</h1>
         <button id="play" class="blue">Play</button>
         <div class="rows">
-          <button disabled>
+          <button type="button" id="open-leaderboard">
             <svg class="row-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="9" width="2.5" height="5" rx=".6"/><rect x="6.75" y="5" width="2.5" height="9" rx=".6"/><rect x="11.5" y="2" width="2.5" height="12" rx=".6"/></svg>
             Leaderboards <span>›</span>
           </button>
-          <button id="open-settings">
+          <button type="button" id="open-settings">
             <svg class="row-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 4h5M11 4h3M2 12h3M9 12h5"/><circle cx="9" cy="4" r="2"/><circle cx="7" cy="12" r="2"/></svg>
             Settings <span>›</span>
           </button>
         </div>
       </div>
+      <dialog id="leaderboard" class="overlay" aria-labelledby="leaderboard-title">
+        <header class="jobs-header">
+          <h2 id="leaderboard-title">Leaderboards</h2>
+          <button type="button" class="jobs-close" data-close="leaderboard" aria-label="Close Leaderboards">×</button>
+        </header>
+        <div class="leaderboard-content">
+          <div class="leaderboard-categories" role="group" aria-label="Rank by">
+            <button type="button" data-sort="money" aria-pressed="true">Money</button>
+            <button type="button" data-sort="reputation" aria-pressed="false">Reputation</button>
+            <button type="button" data-sort="deliveries" aria-pressed="false">Deliveries</button>
+          </div>
+          <p id="leaderboard-status" role="status"></p>
+          <button type="button" class="btn" id="leaderboard-retry" hidden>Retry</button>
+          <div class="leaderboard-list" id="leaderboard-list" hidden>
+            <table aria-label="Pilot rankings">
+              <thead><tr>
+                <th scope="col">Rank</th><th scope="col">Pilot</th><th scope="col">Money</th>
+                <th scope="col">Reputation</th><th scope="col">Deliveries</th>
+              </tr></thead>
+              <tbody id="leaderboard-entries"></tbody>
+              <tbody id="leaderboard-own" hidden></tbody>
+            </table>
+          </div>
+          <footer class="leaderboard-footer">
+            <p>Best save per pilot for the selected category.</p>
+            <div class="leaderboard-pagination" id="leaderboard-pagination" hidden>
+              <button type="button" class="btn btn-sm" id="leaderboard-prev">Previous</button>
+              <button type="button" class="btn btn-sm" id="leaderboard-next">Next</button>
+            </div>
+          </footer>
+        </div>
+      </dialog>
     </section>
     <section id="start" hidden>
       <div class="pilot-strip">
@@ -671,6 +703,7 @@
   <script src="./routes.js"></script>
   <script src="./airport-jobs.js"></script>
   <script src="./history.js"></script>
+  <script src="./leaderboard.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
       let hadController = Boolean(navigator.serviceWorker.controller);

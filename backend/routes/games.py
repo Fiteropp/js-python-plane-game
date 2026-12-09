@@ -21,6 +21,7 @@ from services.deliveries import (
 from services.flights import fly, airport_locked, flight_estimate
 from services.restrictions import read_airport_access
 from services.visits import read_visit_history, read_last_departures
+from services.upgrades import buy_upgrade, list_upgrades, read_wear_reduction
 from utils.account_keygen import generate_and_hash_key, key_prefix, normalise_key, verify_key
 
 games_bp = Blueprint("games", __name__)
@@ -182,6 +183,8 @@ def _session_state(cursor, game_id):
             "total_flight_time": game["total_flight_time"],
             "total_distance_km": float(game["total_distance_km"]),
             "upgrade_slots": game["upgrade_slots"],
+            "wear_reduction_pct": float(sum(row["level"] * row["condition_loss_reduction_pct"]
+                                            for row in installed_upgrades)),
             "upgrades": [
                 {
                     "code": row["code"],
@@ -311,6 +314,9 @@ def _history_receipt(row):
         if minutes is not None:
             changes["game_time"] = minutes
         events.append({"type": "waited", "minutes": minutes})
+    elif command_type == "buy_upgrade":
+        changes["money"] = -result["cost"]
+        events.append({"type": "upgrade_purchased", "upgrade": result["name"], "level": result["level"]})
 
     delivery_events = result.get("delivery_events") or []
     events.extend(delivery_events)
@@ -671,7 +677,22 @@ COMMAND_HANDLERS = {
     "repair": _apply_service,
     "wait": _apply_wait,
     "accept_delivery": accept_delivery,
+    "buy_upgrade": buy_upgrade,
 }
+
+
+@games_bp.get("/games/<game_id>/upgrades")
+def get_upgrades(game_id):
+    try:
+        canonical_id = _canonical_game_id(game_id)
+        with get_db().cursor() as cursor:
+            _authorize_game(cursor, canonical_id)
+            return jsonify(list_upgrades(cursor, canonical_id))
+    except ActionError as error:
+        return jsonify({"error": str(error), "code": error.code}), error.status
+    except pymysql.MySQLError:
+        current_app.logger.exception("Failed to load aircraft upgrades")
+        return jsonify({"error": "Aircraft upgrades are temporarily unavailable."}), 503
 
 
 @games_bp.post("/games")
@@ -973,6 +994,7 @@ def get_deliveries(game_id):
                 return jsonify({"error": "game session not found"}), 404
 
             cargo_occupied = occupied_cargo_slots(read_cargo(cursor, game["plane_id"]))
+            game["wear_reduction_pct"] = read_wear_reduction(cursor, canonical_id)
             cargo_available = max(0, game["cargo_capacity"] - cargo_occupied)
 
             cursor.execute(

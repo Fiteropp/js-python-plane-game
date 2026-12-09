@@ -431,13 +431,43 @@
             </div>
           </section>
           <section class="aircraft-upgrades" aria-labelledby="aircraft-upgrades-title">
-            <h3 id="aircraft-upgrades-title">Installed upgrades</h3>
+            <div class="card-heading">
+              <h3 id="aircraft-upgrades-title">Installed upgrades</h3>
+              <button type="button" class="link-button" id="open-aircraft-upgrades">Aircraft Upgrades</button>
+            </div>
             <ul id="aircraft-upgrade-list"></ul>
           </section>
           <div id="aircraft-service-due" class="aircraft-service-due" role="status">
             <span class="service-warning-icon" aria-hidden="true">!</span>
             <span id="aircraft-service-message">Service schedule unavailable.</span>
           </div>
+        </div>
+      </dialog>
+
+      <dialog id="aircraft-upgrade-shop" class="overlay" aria-labelledby="upgrade-shop-title">
+        <header class="jobs-header">
+          <h2 id="upgrade-shop-title">Aircraft Upgrades</h2>
+          <button type="button" class="jobs-close" data-close="aircraft-upgrade-shop" aria-label="Close Aircraft Upgrades">×</button>
+        </header>
+        <div class="overlay-body upgrade-shop-body">
+          <div class="jobs-line"><strong id="upgrade-aircraft"></strong><strong id="upgrade-balance"></strong></div>
+          <p id="upgrade-slots"></p>
+          <p id="upgrade-status" role="status"></p>
+          <button type="button" id="upgrade-retry" class="btn" hidden>Retry</button>
+          <section id="upgrade-catalog" hidden>
+            <label for="upgrade-selection">Upgrade</label>
+            <select id="upgrade-selection"></select>
+            <p id="upgrade-description"></p>
+            <p id="upgrade-level"></p>
+            <ul id="upgrade-stats"></ul>
+            <p id="upgrade-restriction"></p>
+            <button type="button" class="btn btn-primary" id="upgrade-review">Review purchase</button>
+            <div id="upgrade-confirmation" hidden>
+              <p id="upgrade-purchase-summary"></p>
+              <button type="button" class="btn" id="upgrade-cancel">Cancel</button>
+              <button type="button" class="btn btn-primary" id="upgrade-confirm">Confirm purchase</button>
+            </div>
+          </section>
         </div>
       </dialog>
 
@@ -619,6 +649,7 @@
   <script src="./map.js"></script>
   <script src="./routes.js"></script>
   <script src="./airport-jobs.js"></script>
+  <script src="./aircraft-upgrades.js"></script>
   <script src="./history.js"></script>
   <script src="./leaderboard.js"></script>
   <script>

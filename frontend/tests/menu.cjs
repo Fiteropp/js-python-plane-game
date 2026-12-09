@@ -7,7 +7,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 (async () => {
   const root = path.resolve(__dirname, "..");
   const files = new Set(["index.html", "styles.css", "world.svg", "app.js", "game-data.js", "routes.js", "airport-jobs.js",
-    "history.js", "leaderboard.js"]);
+    "history.js", "leaderboard.js", "aircraft-upgrades.js"]);
   const server = http.createServer(async (req, res) => {
     const name = req.url === "/" ? "index.html" : req.url.slice(1);
     if (!files.has(name)) return res.writeHead(404).end();
@@ -122,6 +122,20 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
     await click("new");
     await page.locator("#game").waitFor();
     assert.equal(await page.locator("#fuel-value").innerText(), "64 / 200 L");
+    await page.route("**/api/v1/games/flight-18/upgrades", route => route.fulfill({ json: {
+      plane_id: "1", aircraft_name: "Cessna 208", balance: 1489, used_slots: 0, upgrade_slots: 2,
+      state_version: 2, upgrades: [{ code: "tank", name: "Tank", description: "Extra capacity",
+        level: 0, max_level: 2, price: 35000, can_purchase: false, reason: "Not enough credits for this upgrade.",
+        stats: [{ label: "Fuel capacity", unit: "L", current: 200, next: 250 }] }]
+    } }));
+    await click("view-stats");
+    await click("open-aircraft-upgrades");
+    await page.locator("#upgrade-restriction").filter({ hasText: "Not enough credits" }).waitFor();
+    assert.match(await page.locator("#upgrade-stats").innerText(), /200 → 250 L/);
+    assert(await page.locator("#upgrade-review").isDisabled());
+    await page.keyboard.press("Escape");
+    assert(await page.locator("#aircraft-dialog").isVisible());
+    await page.keyboard.press("Escape");
     let jobsReads = 0;
     await page.route("**/api/v1/games/flight-18/deliveries", route => {
       jobsReads++;

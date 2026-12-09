@@ -5,6 +5,7 @@ from random import choices, shuffle
 from services.actions import ActionError
 from services.flights import MAX_FLIGHT_DISTANCE_KM, airport_locked, flight_estimate
 from services.restrictions import read_airport_access
+from services.upgrades import read_wear_reduction
 
 
 OFFER_LIMIT = 3
@@ -110,6 +111,7 @@ def refresh_offers(cursor, game_id):
     excluded = {origin["ident"], *(offer["destination_ident"] for offer in open_offers)}
     weights = [item["pool_weight"] for item in items]
     slots = OFFER_LIMIT - len(open_offers)
+    plane["wear_reduction_pct"] = read_wear_reduction(cursor, game_id)
 
     shuffle(airports)
     for destination in airports:

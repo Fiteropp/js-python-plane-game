@@ -815,7 +815,7 @@ function showAircraftStats() {
       icon.setAttribute("aria-hidden", "true");
       icon.textContent = "✦";
       const name = document.createElement("span");
-      name.textContent = upgrade.name || upgrade.code || "Aircraft upgrade";
+      name.textContent = (upgrade.name || upgrade.code || "Aircraft upgrade") + " · Level " + upgrade.level;
       label.append(icon, name);
       const bonus = document.createElement("span");
       bonus.className = "aircraft-upgrade-bonus";
@@ -827,7 +827,7 @@ function showAircraftStats() {
         [upgrade.condition_loss_reduction_pct, value => "−" + format(value) + "% wear"]
       ];
       const activeBonus = bonusLabels.find(([value]) => Number(value) > 0);
-      bonus.textContent = activeBonus ? activeBonus[1](Number(activeBonus[0])) : upgrade.description || "Installed";
+      bonus.textContent = activeBonus ? activeBonus[1](Number(activeBonus[0])) + " per level" : upgrade.description || "Installed";
       row.append(label, bonus);
       list.append(row);
     }

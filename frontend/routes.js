@@ -150,7 +150,8 @@ function airportFlightInfo(ident) {
   const destination = map?.getAirport(ident);
   if (!origin || !destination) return null;
 
-  const route = buildRoute(origin, destination, flight);
+  const route = destinations.find(option => option.destination_ident === ident) ||
+    buildRoute(origin, destination, flight);
   const fuel = Number(flight.fuel) || 0;
   const fullRange = fullRangeKm(flight);
   const currentCode = map.airportCode(flight.location.ident);
@@ -504,7 +505,12 @@ async function flyToAirport(ident) {
     if (info?.note) showInfo("Flight plan · " + (map?.airportCode(ident) || ident), info.note);
     return;
   }
-  await depart(buildRoute(origin, destination, saved.flight));
+  const quoted = destinations.find(route => route.destination_ident === ident);
+  if (saved.source === "server" && !quoted) {
+    openFlightDialog(ident);
+    return;
+  }
+  await depart(quoted || buildRoute(origin, destination, saved.flight));
 }
 
 window.getAirportFlightInfo = airportFlightInfo;

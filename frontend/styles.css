@@ -1402,6 +1402,14 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
 .airframe-stats strong { overflow: hidden; color: var(--text-primary); font-size: 17px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .aircraft-upgrades { padding: 16px 19px 11px; }
 .aircraft-upgrades ul { display: grid; gap: 6px; }
+#aircraft-upgrade-shop { width: min(520px, calc(100vw - 32px)); }
+.upgrade-shop-body, #upgrade-catalog { display: grid; gap: 10px; }
+#upgrade-catalog { margin-top: 6px; }
+#upgrade-catalog select { width: 100%; }
+#upgrade-stats { padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface); }
+#upgrade-confirmation { padding: 12px; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
+#upgrade-purchase-summary { white-space: pre-line; margin-bottom: 10px; }
+#upgrade-restriction:empty, #upgrade-status:empty { display: none; }
 .aircraft-upgrade-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 29px; }
 .aircraft-upgrade-name { display: flex; align-items: center; gap: 10px; color: var(--text-primary); font-size: 14px; font-weight: 600; }
 .aircraft-upgrade-icon { width: 25px; height: 25px; display: grid; place-items: center; border-radius: 7px; background: #fff2e7; color: #d66b19; font-size: 13px; }

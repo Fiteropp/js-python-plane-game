@@ -604,7 +604,9 @@ function calculateTrade() {
   }
 
   const flight = saved.flight;
-  const market = flight.market;
+  const market = flight.market || (saved.source === "local"
+    ? { buy_price: 2, sell_price: 1 }
+    : null);
 
   if (!market) {
     return { error: "Fuel trading is unavailable at this airport." };
@@ -653,8 +655,14 @@ function calculateTrade() {
   };
 }
 
-function updateTradePreview() {
+function updateTradePreview(clearTransactionError = true) {
   const trade = calculateTrade();
+  const market = saved?.flight?.market || (saved?.source === "local"
+    ? { buy_price: 2, sell_price: 1 }
+    : {});
+
+  display("buy-price", Number.isFinite(Number(market.buy_price)) ? Number(market.buy_price).toFixed(2) : "—");
+  display("sell-price", Number.isFinite(Number(market.sell_price)) ? Number(market.sell_price).toFixed(2) : "—");
 
   display(
     "unit-price",
@@ -693,14 +701,19 @@ function updateTradePreview() {
   const errorElement = byId("trade-error");
 
   if (errorElement) {
-    errorElement.textContent = trade.error || "";
-    errorElement.hidden = !trade.error;
+    if (trade.error) {
+      errorElement.textContent = trade.error;
+      errorElement.hidden = false;
+    } else if (clearTransactionError) {
+      errorElement.textContent = "";
+      errorElement.hidden = true;
+    }
   }
 
   const confirmButton = byId("confirm-trade");
 
   if (confirmButton) {
-    confirmButton.disabled = Boolean(trade.error) || saved?.source === "local";
+    confirmButton.disabled = Boolean(trade.error);
   }
 }
 
@@ -710,22 +723,20 @@ function setTradeType(type) {
   const buyButton = byId("trade-buy");
   const sellButton = byId("trade-sell");
 
-  if (buyButton) buyButton.classList.toggle("active", type === "buy");
-  if (sellButton) sellButton.classList.toggle("active", type === "sell");
+  if (buyButton) {
+    buyButton.classList.toggle("active", type === "buy");
+    buyButton.setAttribute("aria-pressed", String(type === "buy"));
+  }
+  if (sellButton) {
+    sellButton.classList.toggle("active", type === "sell");
+    sellButton.setAttribute("aria-pressed", String(type === "sell"));
+  }
 
   updateTradePreview();
 }
 
 async function confirmTrade() {
   if (!saved?.flight) return;
-
-  if (saved.source === "local") {
-    display(
-      "trade-error",
-      "Fuel trading requires a server-backed flight."
-    );
-    return;
-  }
 
   const trade = calculateTrade();
 
@@ -734,17 +745,28 @@ async function confirmTrade() {
     return;
   }
 
-  const confirmed = window.confirm(
-    `Confirm ${tradeType} of ${trade.quantity} litres?\n\n` +
-      `Total: ${trade.total.toFixed(2)}`
-  );
-
-  if (!confirmed) return;
-
   const confirmButton = byId("confirm-trade");
   if (confirmButton) confirmButton.disabled = true;
 
   try {
+    if (saved.source === "local") {
+      const direction = tradeType === "buy" ? 1 : -1;
+      const nextFlight = {
+        ...saved.flight,
+        fuel: round2(trade.fuel + direction * trade.quantity),
+        money: round2(trade.projectedMoney)
+      };
+      saved = saveFlight("local", nextFlight);
+      updatePanel(nextFlight);
+      window.MapApp?.setFlight(nextFlight);
+      addEvent(
+        tradeType === "buy" ? "Bought fuel" : "Sold fuel",
+        (tradeType === "buy" ? "−$" : "+$") + format(trade.total)
+      );
+      byId("fuel-trade")?.close();
+      return;
+    }
+
     const { saved: next, result } = await sendCommand(
       saved.flight,
       "trade_fuel",
@@ -778,7 +800,7 @@ async function confirmTrade() {
       errorElement.textContent = error.message || "Transaction failed.";
     }
   } finally {
-    updateTradePreview();
+    updateTradePreview(false);
   }
 }
 
@@ -1163,7 +1185,7 @@ byId("view-jobs").onclick = () => {
   }
 };
 
-byId("refuel").onclick = refuel;
+byId("refuel").onclick = openFuelTrade;
 byId("service").onclick = service;
 byId("view-stats").onclick = showAircraftStats;
 byId("open-inventory").onclick = showInventory;

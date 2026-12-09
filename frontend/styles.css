@@ -993,6 +993,68 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
 .service-summary div:nth-child(2) strong { color: #27a36a; }
 #confirm-service { width: 100%; height: 28px; min-height: 28px; padding: 5px 8px; border-radius: 5px; font-size: 11px; }
 
+#aircraft-dialog {
+  width: min(740px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+}
+.aircraft-overlay .overlay-header { min-height: 58px; justify-content: center; position: relative; padding: 12px 28px; }
+.aircraft-overlay .overlay-header h2 { font-size: 19px; }
+.aircraft-overlay .overlay-header .icon-button { position: absolute; right: 24px; width: 36px; height: 36px; font-size: 23px; }
+.aircraft-overlay .overlay-body { display: grid; gap: 20px; padding: 20px 28px 22px; }
+.aircraft-hero { display: flex; align-items: center; gap: 20px; min-width: 0; }
+.aircraft-mark { flex: 0 0 82px; width: 82px; height: 82px; display: grid; place-items: center; border-radius: 17px; background: #eef4ff; color: var(--accent-blue); }
+.aircraft-mark svg { width: 43px; height: 43px; transform: rotate(-8deg); }
+.aircraft-identity { min-width: 0; }
+.aircraft-identity h3 { margin: 0; color: var(--text-primary); font-size: 23px; line-height: 1.2; }
+.aircraft-identity p { margin: 4px 0 2px; color: var(--text-secondary); font-size: 15px; }
+.aircraft-identity > div { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: 13px; }
+.aircraft-status { min-width: 86px; padding: 4px 12px; border-radius: 999px; background: #e8f6ef; color: #268259; text-align: center; font-weight: 700; }
+.aircraft-status.is-inactive { background: #fff0e3; color: #b45711; }
+.aircraft-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.aircraft-chip { padding: 7px 13px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.chip-green { background: #e8f6ef; color: #268259; }
+.chip-blue { background: #e9f2ff; color: #3479d0; }
+.chip-neutral { background: #f2f1f0; color: var(--text-secondary); }
+.aircraft-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+.aircraft-detail-card,
+.aircraft-airframe,
+.aircraft-upgrades { min-width: 0; border: 1px solid var(--border-color); border-radius: 16px; background: #fff; }
+.aircraft-detail-card { padding: 16px 19px 12px; }
+.aircraft-detail-card h3,
+.aircraft-airframe h3,
+.aircraft-upgrades h3 { margin: 0 0 7px; color: var(--text-muted); font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.aircraft-detail-row { min-height: 35px; display: flex; justify-content: space-between; align-items: center; gap: 14px; border-bottom: 1px solid #e8e7e5; color: var(--text-secondary); font-size: 14px; }
+.aircraft-detail-row:last-child { border-bottom: 0; }
+.aircraft-detail-row strong { color: var(--text-primary); font-size: 15px; text-align: right; white-space: nowrap; }
+.aircraft-airframe { padding: 16px 19px; }
+.airframe-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.airframe-stats > div { min-width: 0; display: grid; gap: 4px; padding: 3px 14px; border-right: 1px solid var(--border-color); }
+.airframe-stats > div:first-child { padding-left: 0; }
+.airframe-stats > div:last-child { border: 0; }
+.airframe-stats span { color: var(--text-muted); font-size: 10px; font-weight: 800; letter-spacing: .035em; text-transform: uppercase; }
+.airframe-stats strong { overflow: hidden; color: var(--text-primary); font-size: 17px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.aircraft-upgrades { padding: 16px 19px 11px; }
+.aircraft-upgrades ul { display: grid; gap: 6px; }
+.aircraft-upgrade-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 29px; }
+.aircraft-upgrade-name { display: flex; align-items: center; gap: 10px; color: var(--text-primary); font-size: 14px; font-weight: 600; }
+.aircraft-upgrade-icon { width: 25px; height: 25px; display: grid; place-items: center; border-radius: 7px; background: #fff2e7; color: #d66b19; font-size: 13px; }
+.aircraft-upgrade-bonus { min-width: 160px; padding: 5px 10px; border-radius: 999px; background: #e7f1ff; color: #3479d0; text-align: center; font-size: 11px; font-weight: 700; }
+.aircraft-empty-upgrades { color: var(--text-muted); font-size: 13px; }
+.aircraft-service-due { min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 13px 18px; border-radius: 12px; background: #fff1e6; color: #bf5317; font-size: 14px; font-weight: 600; }
+.service-warning-icon { flex: 0 0 21px; width: 21px; height: 21px; display: grid; place-items: center; border: 2px solid currentColor; border-radius: 50%; font-size: 13px; font-weight: 800; }
+.aircraft-service-due.is-overdue { background: #ffebeb; color: #aa2c2c; }
+@media (max-width: 600px) {
+  .aircraft-overlay .overlay-body { gap: 14px; padding: 16px; }
+  .aircraft-detail-grid { grid-template-columns: 1fr; gap: 12px; }
+  .aircraft-mark { flex-basis: 60px; width: 60px; height: 60px; }
+  .aircraft-identity h3 { font-size: 18px; }
+  .aircraft-chip { padding: 6px 9px; font-size: 10px; }
+  .airframe-stats > div { padding: 3px 8px; }
+  .airframe-stats strong { font-size: 13px; }
+  .aircraft-upgrade-bonus { min-width: 104px; }
+}
+
 
 .result-overlay {
     width: min(500px, 95vw);

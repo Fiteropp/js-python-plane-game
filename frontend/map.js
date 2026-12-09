@@ -697,6 +697,10 @@ const MapApp = (function() {
 
   function animateFlight(originIdent, destinationIdent, durationMs, onProgress) {
     return new Promise(resolve => {
+      // Respect the reduced-motion preference: jump straight to the arrival.
+      if (document.documentElement.classList.contains("reduce-motion")) {
+        durationMs = 0;
+      }
       const from = airportIndex[originIdent] || airportIndex[currentAirportIdent];
       const to = airportIndex[destinationIdent];
       const draw = Boolean(map && planeMarker && from && to);
@@ -879,6 +883,19 @@ const MapApp = (function() {
     }
   }
 
+  function resetFlight() {
+    currentFlight = null;
+    if (initialized) {
+      for (const layers of deliveryObjectives.values()) {
+        layers.marker.remove();
+        layers.line?.remove();
+      }
+      deliveryObjectives.clear();
+      renderAirportMarkers();
+      renderArcs();
+    }
+  }
+
   function showDeliveryDestination(ident) {
     const marker = deliveryObjectives.get(ident)?.marker;
     if (!map || !marker) return;
@@ -974,6 +991,7 @@ const MapApp = (function() {
   return {
     show,
     setFlight,
+    resetFlight,
     previewRoute,
     clearRoute,
     resetView,

@@ -308,6 +308,178 @@ small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12
 .claim-callout p { color: inherit; font-size: 12px; line-height: 1.45; }
 #claim-message { margin-top: 12px; color: var(--text-secondary); font-size: 13px; }
 
+/* ---------- Settings & pilot profile ---------- */
+#settings,
+#pilot {
+  width: min(640px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 32px 0 48px;
+}
+.settings-wrap { display: flex; flex-direction: column; }
+.settings-heading {
+  margin: 22px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.settings-heading:first-of-type { margin-top: 20px; }
+
+/* Profile/header card, matching the pilot hero (avatar + copy + action). */
+.settings-profile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+}
+
+/* Section cards share the pilot hero's padding and the Account list rhythm. */
+.settings-block { padding: 18px; }
+.settings-list { padding: 0; }
+.settings-list .settings-row,
+.settings-list .settings-toggle,
+.settings-list .settings-row-text {
+  padding: 14px 18px;
+}
+.settings-list > * + * {
+  border-top: 1px solid var(--border-color);
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.settings-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.settings-row-text #regenerate-status:empty { display: none; }
+.settings-block .settings-row > span { color: var(--text-secondary); font-size: 13px; }
+.settings-block .settings-row > strong { font-size: 13px; font-weight: 600; text-align: right; }
+.settings-row .row-copy strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+.settings-row .row-copy small {
+  margin-top: 1px;
+  text-align: left;
+}
+.settings-text {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+.settings-note {
+  margin-top: 12px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.settings-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+}
+.settings-toggle strong { display: block; font-size: 14px; font-weight: 600; }
+.settings-toggle input {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent-blue);
+}
+.btn-danger {
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid #c01c28;
+  border-radius: 6px;
+  background: #fff;
+  color: #c01c28;
+  font-size: 13px;
+  font-weight: 600;
+}
+.btn-danger:hover:enabled { background: #fdf0f0; }
+.btn-danger:disabled { opacity: 0.5; }
+.claim-hint.invalid { color: #a51d2d; }
+
+.pilot-header-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  background: #fff;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+}
+.pilot-avatar {
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: #e1ecfa;
+  color: var(--accent-blue);
+}
+.pilot-avatar svg { width: 26px; height: 26px; transform: rotate(45deg); }
+.pilot-header-copy { flex: 1 1 auto; min-width: 0; }
+.pilot-header-copy strong { display: block; font-size: 18px; font-weight: 700; }
+.pilot-header-copy small { margin-top: 1px; }
+.pilot-status {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 14px;
+  background: #e8f1fd;
+  color: var(--accent-blue-dark);
+  font-size: 12px;
+  font-weight: 600;
+}
+.pilot-loading { margin-top: 16px; color: var(--text-secondary); font-size: 13px; }
+.pilot-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.pilot-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px;
+  background: #fff;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+}
+.pilot-stat strong { font-size: 20px; font-weight: 700; }
+.pilot-stat span { color: var(--text-muted); font-size: 12px; }
+.pilot-stat.tone-green strong { color: var(--green); }
+.pilot-stat.tone-red strong { color: #c01c28; }
+#pilot-message { margin-top: 12px; color: var(--text-secondary); font-size: 13px; }
+
+/* Respect the reduced-motion preference everywhere. */
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (max-width: 560px) {
+  .pilot-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* ---------- Recovery key dialog ---------- */
 .recovery-overlay { width: min(520px, calc(100vw - 32px)); }
 .recovery-body { display: flex; flex-direction: column; gap: 6px; }

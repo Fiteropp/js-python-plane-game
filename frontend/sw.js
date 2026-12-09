@@ -1,6 +1,6 @@
 // !!! Bump this version whenever shell files change so the new worker installs a
 // fresh cache and old caches are removed on activation.
-const CACHE_NAME = 'plane-survival-shell-v24-leaderboard';
+const CACHE_NAME = 'plane-survival-shell-v28-settings-leaderboard';
 const TILE_CACHE_NAME = 'plane-survival-tile-cache-v1';
 const MAX_TILES = 500;
 const CACHE_DURATION = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -11,6 +11,7 @@ const SHELL_ASSETS = [
   '/styles.css',
   '/game-data.js',
   '/app.js',
+  '/settings.js',
   '/map.js',
   '/routes.js',
   '/airport-jobs.js',

@@ -49,7 +49,9 @@ class AirportRoutesTest(unittest.TestCase):
             CREATE TABLE game (id TEXT, location TEXT, game_time INTEGER, state_version INTEGER, status TEXT);
             CREATE TABLE delivery (id INTEGER, game_id TEXT, destination_ident TEXT, status TEXT);
             CREATE TABLE plane (game_id TEXT, fuel REAL, fuel_capacity REAL, fuel_burn_per_km REAL,
-                                condition_pct REAL, speed_kmh REAL, status TEXT);
+                                condition_pct REAL, speed_kmh REAL, status TEXT, id INTEGER DEFAULT 1);
+            CREATE TABLE plane_upgrade (id INTEGER, condition_loss_reduction_pct REAL);
+            CREATE TABLE plane_upgrade_installed (plane_id INTEGER, upgrade_id INTEGER, level INTEGER);
             CREATE TABLE airport_access (game_id TEXT, airport_ident TEXT, is_locked INTEGER,
                 locked_until_game_time INTEGER, unlock_at_visit_seq INTEGER, lock_reason TEXT);
             CREATE TABLE airport_visit (game_id TEXT, sequence_no INTEGER, airport_ident TEXT, departed_at_game_time INTEGER);
@@ -59,7 +61,7 @@ class AirportRoutesTest(unittest.TestCase):
             INSERT INTO playable_airport VALUES ('EFHK', 1), ('EETN', 1), ('EVRA', 0), ('EPWA', 1), ('MISSING', 1);
         """)
         self.sql.execute("INSERT INTO game VALUES (?, 'EFHK', 10, 4, 'active')", (GAME_ID,))
-        self.sql.execute("INSERT INTO plane VALUES (?, 100, 200, 0.1, 100, 300, 'active')", (GAME_ID,))
+        self.sql.execute("INSERT INTO plane VALUES (?, 100, 200, 0.1, 100, 300, 'active', 1)", (GAME_ID,))
         self.mock = patch("routes.airports.get_db", return_value=self.database)
         self.mock.start()
         self.auth_mock = patch("routes.airports._authorize_game")

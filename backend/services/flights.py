@@ -4,6 +4,7 @@ from decimal import Decimal, ROUND_CEILING
 from flight_fuel_calc.flight_distance import Fuel_consumption
 from services.actions import ActionError
 from services.restrictions import read_airport_access, record_return_lock
+from services.upgrades import read_wear_reduction
 
 MAX_FLIGHT_DISTANCE_KM = 800
 
@@ -17,7 +18,8 @@ def flight_estimate(origin, destination, plane):
         damaged_speed=float(plane["speed_kmh"]) * 0.8,
     ).fuel()
     distance = estimate["distance"]
-    wear = (1 + Decimal(str(distance)) / 200).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+    wear_factor = 1 - Decimal(str(plane.get("wear_reduction_pct", 0))) / 100
+    wear = ((1 + Decimal(str(distance)) / 200) * wear_factor).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
     speed = Decimal(str(plane["speed_kmh"]))
     if condition < 50:
         speed *= Decimal("0.8")
@@ -70,6 +72,7 @@ def fly(cursor, game, params):
     if plane["status"] != "active":
         raise ActionError("AIRCRAFT_UNAVAILABLE", "The aircraft is not ready to fly.")
 
+    plane["wear_reduction_pct"] = read_wear_reduction(cursor, game["id"])
     estimate = flight_estimate(origin, destination, plane)
     if estimate["distance_km"] > MAX_FLIGHT_DISTANCE_KM:
         raise ActionError("ROUTE_UNAVAILABLE", f"Flights cannot exceed {MAX_FLIGHT_DISTANCE_KM} km.", 422)

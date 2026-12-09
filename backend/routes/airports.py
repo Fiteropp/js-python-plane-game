@@ -8,6 +8,7 @@ from routes.games import _authorize_game
 from services.actions import ActionError
 from services.flights import MAX_FLIGHT_DISTANCE_KM, airport_locked, flight_estimate
 from services.restrictions import read_airport_access
+from services.upgrades import read_wear_reduction
 
 airports_bp = Blueprint("airports", __name__)
 
@@ -57,6 +58,7 @@ def routes(game_id):
             game = cursor.fetchone()
             if game is None:
                 return {"error": "Game session not found."}, 404
+            game["wear_reduction_pct"] = read_wear_reduction(cursor, game_id)
             rows = list(read_airports(cursor))
             origin = next((row for row in rows if row["ident"] == game["location"]), None)
             cursor.execute("""

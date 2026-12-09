@@ -8,7 +8,9 @@ from routes.games import _bearer_key, _find_account
 
 
 leaderboard_bp = Blueprint("leaderboard", __name__)
-SORT_COLUMNS = {"money": "g.money", "reputation": "g.reputation", "deliveries": "COALESCE(d.completed, 0)"}
+# Each column shows a pilot's best value across all their eligible saves, so a
+# rich save with no reputation no longer hides a pilot's earned reputation.
+SORT_COLUMNS = {"money": "best_money", "reputation": "best_reputation", "deliveries": "best_deliveries"}
 MAX_OFFSET = 2**31 - 1
 
 
@@ -23,9 +25,9 @@ def _entry(row, viewer_id):
     return {
         "rank": row["board_rank"],
         "display_name": row["display_name"],
-        "money": float(row["money"]),
-        "reputation": row["reputation"],
-        "completed_deliveries": row["completed"],
+        "money": float(row["best_money"]),
+        "reputation": row["best_reputation"],
+        "completed_deliveries": row["best_deliveries"],
         "is_current_player": row["user_id"] == viewer_id,
     }
 
@@ -54,20 +56,23 @@ def leaderboard():
                 WITH delivery_counts AS (
                     SELECT game_id, COUNT(*) AS completed
                     FROM delivery WHERE status = 'completed' GROUP BY game_id
-                ), saves AS (
+                ), pilot_saves AS (
                     SELECT g.user_id, COALESCE(NULLIF(TRIM(p.display_name), ''), p.username) AS display_name,
-                           g.money, g.reputation, COALESCE(d.completed, 0) AS completed,
-                           {score} AS score,
-                           ROW_NUMBER() OVER (PARTITION BY g.user_id ORDER BY {score} DESC, g.id) AS best
+                           g.money, g.reputation, COALESCE(d.completed, 0) AS completed
                     FROM game g JOIN player_account p ON p.id = g.user_id
                     LEFT JOIN delivery_counts d ON d.game_id = g.id
                     WHERE p.is_active = 1 AND p.is_local = 0
+                ), pilots AS (
+                    SELECT user_id, MAX(display_name) AS display_name,
+                           MAX(money) AS best_money, MAX(reputation) AS best_reputation,
+                           MAX(completed) AS best_deliveries
+                    FROM pilot_saves GROUP BY user_id
                 ), ranked AS (
-                    SELECT user_id, display_name, money, reputation, completed,
-                           ROW_NUMBER() OVER (ORDER BY score DESC, user_id) AS board_rank
-                    FROM saves WHERE best = 1
+                    SELECT user_id, display_name, best_money, best_reputation, best_deliveries,
+                           ROW_NUMBER() OVER (ORDER BY {score} DESC, user_id) AS board_rank
+                    FROM pilots
                 )
-                SELECT user_id, display_name, money, reputation, completed, board_rank
+                SELECT user_id, display_name, best_money, best_reputation, best_deliveries, board_rank
                 FROM ranked
                 WHERE (board_rank > %s AND board_rank <= %s) OR user_id = %s
                 ORDER BY board_rank

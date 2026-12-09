@@ -264,7 +264,7 @@
           <div class="airport-actions">
             <span class="jobs-status"><span id="jobs-status-dot" class="status-dot"></span><span id="jobs-status-label">No jobs available</span></span>
             <button id="view-jobs" class="btn btn-primary btn-sm">View jobs</button>
-            <button id="refuel" class="btn btn-sm">Fuel Market</button>
+            <button id="refuel" class="btn btn-sm">Refuel</button>
             <button id="service" class="btn btn-sm">Service</button>
           </div>
         </div>
@@ -513,7 +513,10 @@
             </div>
           </section>
           <section class="aircraft-upgrades" aria-labelledby="aircraft-upgrades-title">
-            <h3 id="aircraft-upgrades-title">Installed upgrades</h3>
+            <div class="card-heading">
+              <h3 id="aircraft-upgrades-title">Installed upgrades</h3>
+              <button type="button" class="link-button" id="open-aircraft-upgrades">Aircraft Upgrades</button>
+            </div>
             <ul id="aircraft-upgrade-list"></ul>
           </section>
           <div id="aircraft-service-due" class="aircraft-service-due" role="status">
@@ -523,26 +526,85 @@
         </div>
       </dialog>
 
-      <dialog id="service-dialog" class="overlay service-overlay" aria-labelledby="service-dialog-title" autofocus>
-        <div class="overlay-header">
-          <h2 id="service-dialog-title">Service Aircraft</h2>
-          <button class="icon-button" type="button" data-close="service-dialog" aria-label="Close">×</button>
+      <dialog id="aircraft-upgrade-shop" class="overlay" aria-labelledby="upgrade-shop-title">
+        <header class="jobs-header">
+          <h2 id="upgrade-shop-title">Aircraft Upgrades</h2>
+          <button type="button" class="jobs-close" data-close="aircraft-upgrade-shop" aria-label="Close Aircraft Upgrades">×</button>
+        </header>
+        <div class="upgrade-shop-bar">
+          <div class="upgrade-shop-balance">
+            <span id="upgrade-aircraft"></span>
+            <strong id="upgrade-balance"></strong>
+          </div>
+          <span class="jobs-pill" id="upgrade-slots"></span>
         </div>
-        <div class="overlay-body">
-          <div class="service-condition-head">
-            <div><span>Condition</span><strong><span id="service-condition">—</span>%</strong></div>
-            <span id="service-status" class="service-status">Good</span>
+        <p id="upgrade-status" role="status"></p>
+        <button type="button" id="upgrade-retry" class="btn" hidden>Retry</button>
+        <div class="upgrade-shop-content" id="upgrade-catalog" hidden>
+          <section class="upgrade-detail" aria-label="Upgrade details">
+            <div class="upgrade-summary">
+              <span class="jobs-icon jobs-icon-large upgrade-icon" aria-hidden="true"></span>
+              <div class="upgrade-summary-text">
+                <h3 id="upgrade-name"></h3>
+                <p id="upgrade-level"></p>
+              </div>
+            </div>
+            <p id="upgrade-description"></p>
+            <div class="upgrade-stats" id="upgrade-stats"></div>
+            <p id="upgrade-restriction" role="status"></p>
+            <div class="upgrade-actions">
+              <button type="button" class="btn btn-primary btn-block" id="upgrade-review">Review purchase</button>
+              <div class="upgrade-confirmation" id="upgrade-confirmation" hidden>
+                <p id="upgrade-purchase-summary"></p>
+                <div class="upgrade-confirmation-actions">
+                  <button type="button" class="btn" id="upgrade-cancel">Cancel</button>
+                  <button type="button" class="btn btn-primary" id="upgrade-confirm">Confirm purchase</button>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="upgrade-board" aria-labelledby="upgrade-list-title">
+            <div class="jobs-line">
+              <h3 id="upgrade-list-title">Available upgrades</h3>
+            </div>
+            <ul id="upgrade-selection" class="upgrade-list" aria-label="Available upgrades"></ul>
+          </section>
+        </div>
+      </dialog>
+
+      <dialog id="service-dialog" class="overlay service-overlay" aria-labelledby="service-dialog-title">
+        <header class="jobs-header">
+          <h2 id="service-dialog-title">Service Aircraft</h2>
+          <button type="button" class="jobs-close" data-close="service-dialog" aria-label="Close Service">×</button>
+        </header>
+        <div class="overlay-body service-body">
+          <div class="service-condition">
+            <div class="service-condition-head">
+              <div>
+                <span class="trade-label">Condition</span>
+                <strong><span id="service-condition">—</span>%</strong>
+              </div>
+              <span id="service-status" class="service-status">Good</span>
+            </div>
+            <div class="service-condition-track" aria-hidden="true"><span id="service-condition-fill"></span></div>
           </div>
-          <div class="service-condition-track"><span id="service-condition-fill"></span></div>
-          <div class="service-level-heading"><span>Service level</span><strong id="service-level-name">Standard</strong><small id="service-level-description">Recommended service package · +2 condition</small></div>
-          <div class="service-slider-wrap">
+          <div class="service-level">
+            <div class="service-level-heading">
+              <span class="trade-label">Service level</span>
+              <strong id="service-level-name">Standard</strong>
+              <small id="service-level-description">Recommended service package · +2 condition</small>
+            </div>
             <input id="service-level" type="range" min="0" max="2" step="1" value="1" aria-label="Service level">
-            <div class="service-level-labels"><button type="button" data-level="0">Inspection</button><button type="button" data-level="1">Standard</button><button type="button" data-level="2">Full overhaul</button></div>
+            <div class="service-level-labels">
+              <button type="button" data-level="0" aria-pressed="false">Inspection</button>
+              <button type="button" data-level="1" aria-pressed="true">Standard</button>
+              <button type="button" data-level="2" aria-pressed="false">Full overhaul</button>
+            </div>
           </div>
-          <div class="service-summary">
-            <div><span>SERVICE COST</span><strong id="service-cost">—</strong></div>
-            <div><span>CONDITION AFTER</span><strong id="service-projected-condition">—</strong></div>
-            <div><span>NEXT SERVICE</span><strong id="service-next">+40h</strong></div>
+          <div class="trade-summary service-summary" aria-live="polite">
+            <div><span class="trade-label">Service cost</span><strong id="service-cost">—</strong></div>
+            <div><span class="trade-label">Condition after</span><strong id="service-projected-condition">—</strong></div>
+            <div><span class="trade-label">Next service</span><strong id="service-next">+40h</strong></div>
           </div>
           <p id="service-error" class="error-message" role="alert" hidden></p>
           <button id="confirm-service" class="blue" type="button">Book Standard Service · $420.00</button>
@@ -611,84 +673,74 @@
 
 
   <dialog id="fuel-trade" class="overlay trade-overlay" aria-labelledby="fuel-trade-title">
+      <header class="jobs-header">
+          <h2 id="fuel-trade-title">Refuel</h2>
+          <button type="button" class="jobs-close" data-close="fuel-trade" aria-label="Close Refuel">×</button>
+      </header>
 
-      <div class="overlay-header">
-          <h2 id="fuel-trade-title">Fuel Market</h2>
-          <button class="icon-button" type="button" data-close="fuel-trade" aria-label="Close">×</button>
-      </div>
+      <div class="overlay-body trade-body">
 
-      <div class="overlay-body">
-
-          <div class="trade-options">
-              <button id="trade-buy" class="active" type="button" aria-pressed="true">
-                  Buy Fuel
-              </button>
-
-              <button id="trade-sell" type="button" aria-pressed="false">
-                  Sell Fuel
-              </button>
+          <div class="trade-options" role="group" aria-label="Transaction type">
+              <button id="trade-buy" class="active" type="button" aria-pressed="true">Buy fuel</button>
+              <button id="trade-sell" type="button" aria-pressed="false">Sell fuel</button>
           </div>
 
-          <div class="fuel-prices">
-              <p>Buy price: <strong id="buy-price">—</strong></p>
-              <p>Sell price: <strong id="sell-price">—</strong></p>
+          <div class="fuel-level">
+              <div class="fuel-level-head">
+                  <div>
+                      <span class="trade-label">Current fuel</span>
+                      <strong id="current-fuel">—</strong>
+                  </div>
+                  <span class="jobs-pill jobs-blue" id="fuel-level-pct">—</span>
+              </div>
+              <div class="fuel-level-track" aria-hidden="true"><span id="fuel-level-fill"></span></div>
+              <p class="trade-foot"><span>Buy <strong id="buy-price">—</strong></span><span>Sell <strong id="sell-price">—</strong></span></p>
           </div>
 
-          <label for="fuel-quantity">
-              Fuel quantity (litres)
-          </label>
-
-          <div class="quantity-controls">
-              <button id="quantity-minus" type="button" aria-label="Decrease quantity">−</button>
-
-              <input
-                  id="fuel-quantity"
-                  type="number"
-                  min="1"
-                  step="1"
-                  value="10"
-              >
-
-              <button id="quantity-plus" type="button" aria-label="Increase quantity">+</button>
+          <div class="fuel-amount">
+              <div class="fuel-amount-head">
+                  <span class="trade-label">Refuel amount</span>
+                  <button type="button" class="fuel-full-button" id="refuel-full">Full tank</button>
+              </div>
+              <div class="fuel-amount-readout">
+                  <strong id="refuel-amount">0 L</strong>
+                  <span id="refuel-hint" class="trade-foot">—</span>
+              </div>
+              <input id="fuel-quantity" type="range" min="0" max="0" step="1" value="0" aria-label="Refuel amount (litres)">
+              <div class="fuel-slider-labels">
+                  <span>0 L</span>
+                  <span id="refuel-max">Max 0 L</span>
+              </div>
+              <div class="quantity-controls">
+                  <button id="quantity-minus" type="button" aria-label="Decrease quantity">−</button>
+                  <input id="fuel-quantity-exact" type="number" min="0" step="1" value="0" aria-label="Refuel amount (litres)">
+                  <button id="quantity-plus" type="button" aria-label="Increase quantity">+</button>
+              </div>
           </div>
 
-          <div class="transaction-summary">
-              <p>Unit price:
-                  <strong id="unit-price">—</strong>
-              </p>
-
-              <p>Total transaction:
-                  <strong id="transaction-total">—</strong>
-              </p>
+          <div class="trade-summary" aria-live="polite">
+              <div><span class="trade-label">Unit price</span><strong id="unit-price">—</strong></div>
+              <div><span class="trade-label">Total</span><strong id="transaction-total">—</strong></div>
+              <div><span class="trade-label">Balance after</span><strong id="projected-money">—</strong></div>
           </div>
 
           <div class="balance-preview">
-              <h3>Projected balances</h3>
-
               <p>
-                  Money:
-                  <span id="current-money">—</span>
-                  →
-                  <strong id="projected-money">—</strong>
-              </p>
-
-              <p>
-                  Fuel:
-                  <span id="current-fuel">—</span>
-                  →
+                  <span class="trade-label">Fuel</span>
+                  <span id="current-fuel-copy">—</span> →
                   <strong id="projected-fuel">—</strong>
+              </p>
+              <p>
+                  <span class="trade-label">Money</span>
+                  <span id="current-money">—</span> →
+                  <strong id="projected-money-copy">—</strong>
               </p>
           </div>
 
           <p id="trade-error" class="error-message" role="alert" hidden></p>
+          <p id="trade-status" role="status" class="trade-status"></p>
 
-          <p id="trade-status" role="status">
-              Review your transaction.
-          </p>
-
-          <button id="confirm-trade" class="blue" type="button">
-              Confirm Transaction
-          </button>
+          <button id="confirm-trade" class="blue" type="button">Review transaction</button>
 
       </div>
   </dialog>
@@ -702,6 +754,7 @@
   <script src="./map.js"></script>
   <script src="./routes.js"></script>
   <script src="./airport-jobs.js"></script>
+  <script src="./aircraft-upgrades.js"></script>
   <script src="./history.js"></script>
   <script src="./leaderboard.js"></script>
   <script>

@@ -61,10 +61,12 @@ class LeaderboardTests(GameTestCase):
         self.add_delivery(money_save, "completed", "on_time")
         self.add_delivery(bob_save, "completed", "late")
 
+        # Each row now reports a pilot's best money, reputation and delivery count
+        # across all their saves; only the ranking order depends on the sort.
         for sort, expected in {
-            "money": [(900, 12, 1), (700, 40, 1)],
-            "reputation": [(300, 65, 2), (700, 40, 1)],
-            "deliveries": [(300, 65, 2), (700, 40, 1)],
+            "money": [(900, 65, 2), (700, 40, 1)],
+            "reputation": [(900, 65, 2), (700, 40, 1)],
+            "deliveries": [(900, 65, 2), (700, 40, 1)],
         }.items():
             response = self.public.get(f"/api/leaderboard?sort={sort}")
             self.assertEqual(response.status_code, 200, response.json)
@@ -100,6 +102,18 @@ class LeaderboardTests(GameTestCase):
         guest = self.public.get("/api/leaderboard", headers={"Authorization": "Bearer invalid"}).json
         self.assertIsNone(guest["current_player"])
         self.assertTrue(all(not row["is_current_player"] for row in guest["entries"]))
+
+    def test_each_column_shows_pilot_best_across_saves(self):
+        pilot = self.add_account(name="Pilot")
+        rich = self.add_save(pilot, 9000, 0)
+        poor = self.add_save(pilot, 100, 75)
+        self.add_delivery(rich, "completed", "on_time")
+        self.add_delivery(poor, "completed", "late")
+        self.add_delivery(poor, "completed", "on_time")
+        for sort in ("money", "reputation", "deliveries"):
+            row = self.public.get(f"/api/leaderboard?sort={sort}").json["entries"][0]
+            self.assertEqual((row["money"], row["reputation"], row["completed_deliveries"]),
+                             (9000, 75, 2), sort)
 
     def test_empty_and_invalid_parameters(self):
         self.assertEqual(self.public.get("/api/leaderboard").json["entries"], [])

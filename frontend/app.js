@@ -833,7 +833,7 @@ function showAircraftStats() {
       icon.setAttribute("aria-hidden", "true");
       icon.textContent = "✦";
       const name = document.createElement("span");
-      name.textContent = upgrade.name || upgrade.code || "Aircraft upgrade";
+      name.textContent = (upgrade.name || upgrade.code || "Aircraft upgrade") + " · Level " + upgrade.level;
       label.append(icon, name);
       const bonus = document.createElement("span");
       bonus.className = "aircraft-upgrade-bonus";
@@ -845,7 +845,7 @@ function showAircraftStats() {
         [upgrade.condition_loss_reduction_pct, value => "−" + format(value) + "% wear"]
       ];
       const activeBonus = bonusLabels.find(([value]) => Number(value) > 0);
-      bonus.textContent = activeBonus ? activeBonus[1](Number(activeBonus[0])) : upgrade.description || "Installed";
+      bonus.textContent = activeBonus ? activeBonus[1](Number(activeBonus[0])) + " per level" : upgrade.description || "Installed";
       row.append(label, bonus);
       list.append(row);
     }
@@ -911,16 +911,36 @@ function showInventory() {
 // FUEL TRADING
  
 
+function tradeMarket() {
+  const flight = saved?.flight;
+  if (!flight) return null;
+  return flight.market || (saved.source === "local"
+    ? { buy_price: 2, sell_price: 1 }
+    : null);
+}
+
+// Whole litres the player can actually transact in the given (default current) direction.
+function tradeMaxQuantity(direction = tradeType) {
+  const flight = saved?.flight;
+  const market = tradeMarket();
+  if (!flight || !market) return 0;
+  const fuel = Math.max(0, Number(flight.fuel) || 0);
+  const capacity = Math.max(0, Number(flight.fuel_capacity) || 0);
+  const money = Math.max(0, Number(flight.money) || 0);
+  if (direction === "sell") return Math.floor(fuel);
+  const tankRoom = Math.floor(Math.max(0, capacity - fuel));
+  const price = Number(market.buy_price);
+  if (!Number.isFinite(price) || price <= 0) return tankRoom;
+  const affordable = Math.floor(money / price + 1e-9);
+  return Math.max(0, Math.min(tankRoom, affordable));
+}
+
 function calculateTrade() {
   if (!saved?.flight) {
     return { error: "No active flight." };
   }
 
-  const flight = saved.flight;
-  const market = flight.market || (saved.source === "local"
-    ? { buy_price: 2, sell_price: 1 }
-    : null);
-
+  const market = tradeMarket();
   if (!market) {
     return { error: "Fuel trading is unavailable at this airport." };
   }
@@ -932,9 +952,10 @@ function calculateTrade() {
   const price = tradeType === "buy" ? buyPrice : sellPrice;
   const total = round2(quantity * price);
 
-  const money = Number(flight.money) || 0;
-  const fuel = Number(flight.fuel) || 0;
-  const capacity = Number(flight.fuel_capacity) || 0;
+  const money = Number(saved.flight.money) || 0;
+  const fuel = Number(saved.flight.fuel) || 0;
+  const capacity = Number(saved.flight.fuel_capacity) || 0;
+  const max = tradeMaxQuantity();
 
   const projectedMoney =
     tradeType === "buy" ? money - total : money + total;
@@ -962,54 +983,82 @@ function calculateTrade() {
     total,
     money,
     fuel,
+    capacity,
+    max,
     projectedMoney,
     projectedFuel,
     error
   };
 }
 
+function setTradeQuantity(value) {
+  const input = byId("fuel-quantity");
+  if (!input) return;
+  const max = Number(input.max) || 0;
+  const clamped = Math.max(0, Math.min(max, Math.round(Number(value) || 0)));
+  input.value = String(clamped);
+  const exact = byId("fuel-quantity-exact");
+  if (exact && exact !== document.activeElement) exact.value = String(clamped);
+  updateTradePreview();
+}
+
+function moneyLabel(value) {
+  return Number.isFinite(Number(value)) ? "$" + formatDetailed(value) : "—";
+}
+
+function fuelLabel(value) {
+  return Number.isFinite(Number(value)) ? formatDetailed(value) + " L" : "—";
+}
+
+const tradeVerbs = { buy: "Refuel", sell: "Sell" };
+
 function updateTradePreview(clearTransactionError = true) {
   const trade = calculateTrade();
-  const market = saved?.flight?.market || (saved?.source === "local"
-    ? { buy_price: 2, sell_price: 1 }
-    : {});
+  const market = tradeMarket() || {};
+  const buying = tradeType === "buy";
+  const max = trade.max || 0;
+  const quantity = Number.isFinite(trade.quantity) ? trade.quantity : 0;
 
-  display("buy-price", Number.isFinite(Number(market.buy_price)) ? Number(market.buy_price).toFixed(2) : "—");
-  display("sell-price", Number.isFinite(Number(market.sell_price)) ? Number(market.sell_price).toFixed(2) : "—");
+  // Feed the slider + exact input their allowed range.
+  const slider = byId("fuel-quantity");
+  if (slider) {
+    slider.max = String(max);
+    if (Number(slider.value) > max) slider.value = String(max);
+  }
+  const exact = byId("fuel-quantity-exact");
+  if (exact) {
+    exact.max = String(max);
+    if (document.activeElement !== exact) exact.value = String(Number(slider?.value) || 0);
+  }
 
-  display(
-    "unit-price",
-    Number.isFinite(trade.price) ? trade.price.toFixed(2) : "—"
-  );
+  const buyPrice = Number(market.buy_price);
+  const sellPrice = Number(market.sell_price);
+  display("buy-price", Number.isFinite(buyPrice) ? "$" + buyPrice.toFixed(2) + " / L" : "—");
+  display("sell-price", Number.isFinite(sellPrice) ? "$" + sellPrice.toFixed(2) + " / L" : "—");
 
-  display(
-    "transaction-total",
-    Number.isFinite(trade.total) ? trade.total.toFixed(2) : "—"
-  );
+  // Current fuel meter + percentage pill.
+  const capacity = Number(trade.capacity) || 0;
+  const fuel = Number(trade.fuel) || 0;
+  const pct = capacity > 0 ? Math.max(0, Math.min(100, Math.round(fuel / capacity * 100))) : 0;
+  display("current-fuel", capacity > 0 ? formatDetailed(fuel) + " / " + formatDetailed(capacity) + " L" : "—");
+  display("current-fuel-copy", fuelLabel(fuel));
+  const fill = byId("fuel-level-fill");
+  if (fill) fill.style.width = pct + "%";
+  display("fuel-level-pct", pct + "%");
 
-  display(
-    "current-money",
-    Number.isFinite(trade.money) ? trade.money.toFixed(2) : "—"
-  );
+  // Refuel amount readout + hint + slider caption.
+  display("refuel-amount", quantity ? formatDetailed(quantity) + " L" : "0 L");
+  const hint = buying ? "of " + format(max) + " L available" : "of " + format(Math.floor(fuel)) + " L loaded";
+  display("refuel-hint", hint);
+  display("refuel-max", "Max " + format(max) + " L");
 
-  display(
-    "current-fuel",
-    Number.isFinite(trade.fuel) ? trade.fuel.toFixed(1) + " L" : "—"
-  );
-
-  display(
-    "projected-money",
-    Number.isFinite(trade.projectedMoney)
-      ? trade.projectedMoney.toFixed(2)
-      : "—"
-  );
-
-  display(
-    "projected-fuel",
-    Number.isFinite(trade.projectedFuel)
-      ? trade.projectedFuel.toFixed(1) + " L"
-      : "—"
-  );
+  // Summary + projected balances.
+  display("unit-price", Number.isFinite(trade.price) ? "$" + trade.price.toFixed(2) + " / L" : "—");
+  display("transaction-total", Number.isFinite(trade.total) ? moneyLabel(trade.total) : "—");
+  display("current-money", moneyLabel(trade.money));
+  display("projected-money", moneyLabel(trade.projectedMoney));
+  display("projected-money-copy", moneyLabel(trade.projectedMoney));
+  display("projected-fuel", fuelLabel(trade.projectedFuel));
 
   const errorElement = byId("trade-error");
 
@@ -1023,10 +1072,35 @@ function updateTradePreview(clearTransactionError = true) {
     }
   }
 
+  const status = byId("trade-status");
+  if (status) {
+    if (max <= 0) {
+      status.textContent = buying ? "The tank is full." : "There is no fuel to sell.";
+      status.hidden = false;
+    } else if (quantity > 0) {
+      // The confirm button already spells out the amount and cost.
+      status.textContent = "";
+      status.hidden = true;
+    } else {
+      status.textContent = "Choose how much fuel to " + (buying ? "buy" : "sell") + ".";
+      status.hidden = false;
+    }
+  }
+
+  const fullButton = byId("refuel-full");
+  if (fullButton) {
+    fullButton.textContent = buying ? "Full tank" : "Sell all";
+    fullButton.disabled = max <= 0 || quantity >= max;
+  }
+
   const confirmButton = byId("confirm-trade");
 
   if (confirmButton) {
-    confirmButton.disabled = Boolean(trade.error);
+    const verb = tradeVerbs[buying ? "buy" : "sell"];
+    confirmButton.textContent = quantity
+      ? verb + " " + formatDetailed(quantity) + " L · " + moneyLabel(trade.total)
+      : "Review transaction";
+    confirmButton.disabled = Boolean(trade.error) || quantity <= 0;
   }
 }
 
@@ -1043,6 +1117,19 @@ function setTradeType(type) {
   if (sellButton) {
     sellButton.classList.toggle("active", type === "sell");
     sellButton.setAttribute("aria-pressed", String(type === "sell"));
+  }
+
+  // Keep the amount valid for the new direction's max.
+  const slider = byId("fuel-quantity");
+  if (slider) {
+    const max = tradeMaxQuantity(type);
+    slider.max = String(max);
+    if (Number(slider.value) > max) slider.value = String(max);
+    const exact = byId("fuel-quantity-exact");
+    if (exact) {
+      exact.max = String(max);
+      exact.value = slider.value;
+    }
   }
 
   updateTradePreview();
@@ -1130,12 +1217,20 @@ function openFuelTrade() {
     return;
   }
 
-  const quantityInput = byId("fuel-quantity");
-  if (quantityInput && !quantityInput.value) {
-    quantityInput.value = "1";
-  }
-
   setTradeType("buy");
+
+  // Default to a sensible partial fill rather than an arbitrary 1 L.
+  const slider = byId("fuel-quantity");
+  if (slider) {
+    const max = tradeMaxQuantity("buy");
+    const defaultFill = max > 0 ? Math.min(max, Math.max(10, Math.round(max / 2))) : 0;
+    slider.max = String(max);
+    slider.value = String(defaultFill);
+  }
+  const exact = byId("fuel-quantity-exact");
+  if (exact) exact.value = String(Number(slider?.value) || 0);
+  const errorElement = byId("trade-error");
+  if (errorElement) errorElement.hidden = true;
 
   if (!dialog.open) dialog.showModal();
 
@@ -1561,24 +1656,30 @@ byId("trade-sell")?.addEventListener("click", () => {
   setTradeType("sell");
 });
 
-byId("fuel-quantity")?.addEventListener("input", updateTradePreview);
+byId("fuel-quantity")?.addEventListener("input", event => {
+  setTradeQuantity(event.target.value);
+});
+
+byId("fuel-quantity-exact")?.addEventListener("input", event => {
+  setTradeQuantity(event.target.value);
+});
 
 byId("quantity-minus")?.addEventListener("click", () => {
   const input = byId("fuel-quantity");
   if (!input) return;
-
-  input.value = Math.max(1, Number(input.value || 1) - 1);
-
-  updateTradePreview();
+  setTradeQuantity(Number(input.value || 0) - 1);
 });
 
 byId("quantity-plus")?.addEventListener("click", () => {
   const input = byId("fuel-quantity");
   if (!input) return;
+  setTradeQuantity(Number(input.value || 0) + 1);
+});
 
-  input.value = Number(input.value || 0) + 1;
-
-  updateTradePreview();
+byId("refuel-full")?.addEventListener("click", () => {
+  const slider = byId("fuel-quantity");
+  if (!slider) return;
+  setTradeQuantity(Number(slider.max) || 0);
 });
 
 byId("confirm-trade")?.addEventListener("click", confirmTrade);

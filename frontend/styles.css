@@ -869,6 +869,98 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
   border-bottom: 1px solid #deddda;
 }
 .jobs-header h2 { font-size: 15px; font-weight: 700; }
+#leaderboard {
+  width: min(760px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+}
+#leaderboard .jobs-close { right: 12px; }
+.leaderboard-content { padding: 24px; }
+.leaderboard-categories {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(360px, 100%);
+  margin: 0 auto 14px;
+  padding: 2px;
+  background: var(--surface);
+  border-radius: var(--radius-md);
+}
+.leaderboard-categories button {
+  min-height: 32px;
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.leaderboard-categories button[aria-pressed="true"] {
+  background: white;
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+#leaderboard-status:not(:empty) { padding: 16px 0; color: var(--text-secondary); }
+.leaderboard-list { max-height: min(380px, 52dvh); overflow: auto; }
+.leaderboard-list table {
+  width: 100%;
+  min-width: 470px;
+  table-layout: fixed;
+  border-spacing: 0;
+  font-size: 14px;
+}
+.leaderboard-list :is(th, td) { text-align: left; padding: 8px; overflow-wrap: anywhere; }
+.leaderboard-list :is(th, td):nth-child(n+3) {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.leaderboard-list thead th {
+  position: sticky;
+  top: 0;
+  background: white;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.leaderboard-list thead th:first-child { width: 58px; }
+.leaderboard-list thead th:nth-child(n+3) { width: 17%; }
+#leaderboard-entries tr > * { height: 52px; border-bottom: 1px solid var(--border-color); }
+.leaderboard-list th[scope="row"] { font-weight: 500; }
+.leaderboard-list small { display: block; color: var(--accent-blue-dark); }
+.leaderboard-list td:first-child span {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.leaderboard-list .leaderboard-top-1 td:first-child span { background: #fae9b5; color: #684803; }
+.leaderboard-list .leaderboard-top-2 td:first-child span { background: #e8ebee; color: #3d4b57; }
+.leaderboard-list .leaderboard-top-3 td:first-child span { background: #f5dfd1; color: #823e23; }
+.leaderboard-list .leaderboard-current { background: #3584e414; }
+#leaderboard-own th[scope="rowgroup"] { padding-top: 16px; color: var(--text-secondary); font-size: 13px; }
+.leaderboard-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.leaderboard-pagination { display: flex; gap: 6px; }
+@media (max-width: 560px) {
+  .leaderboard-content { padding: 12px; }
+  .leaderboard-list table { min-width: 325px; font-size: 12px; }
+  .leaderboard-list :is(th, td) { padding: 4px; }
+  .leaderboard-list thead th { font-size: 11px; }
+  .leaderboard-list thead th:first-child { width: 41px; }
+  .leaderboard-list thead th:nth-child(3) { width: 22%; }
+  .leaderboard-list thead th:nth-child(4) { width: 20%; }
+  .leaderboard-list thead th:nth-child(5) { width: 19%; }
+}
 #airport-jobs button { font: inherit; cursor: pointer; }
 #airport-jobs button:disabled { cursor: default; opacity: .6; }
 #airport-jobs button:focus-visible { outline: 2px solid #1c71d8; outline-offset: 2px; }

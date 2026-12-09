@@ -17,6 +17,9 @@ const formatDetailed = value =>
 const round2 = value =>
   Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
+const formatCurrency = value =>
+  Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 const GAME_TIME_SCALE = 1000;
 const GAME_MS_PER_MINUTE = 60000 / GAME_TIME_SCALE;
 
@@ -476,7 +479,7 @@ async function refuel() {
   if (typeof loadRoutes === "function") loadRoutes();
 }
 
-async function service() {
+async function legacyServiceImmediate() {
   if (!saved) return;
 
   const flight = saved.flight;
@@ -557,6 +560,122 @@ async function service() {
   );
 
   if (typeof loadRoutes === "function") loadRoutes();
+}
+
+function calculateService() {
+  if (!saved?.flight) return { error: "No active flight." };
+  const flight = saved.flight;
+  const condition = Number(flight.aircraft_condition) || 0;
+  const missing = Math.max(0, 100 - condition);
+  const selected = Number(byId("service-level")?.value ?? 1);
+  const levels = ["inspection", "standard", "full_overhaul"];
+  const descriptions = [
+    "Routine inspection · no condition change",
+    "Recommended service package · +2 condition",
+    "Complete overhaul · restores condition to 100%"
+  ];
+  const packageName = levels[selected] || "standard";
+  const points = packageName === "inspection" ? 0
+    : packageName === "standard" ? Math.min(2, missing)
+      : missing;
+  const cost = packageName === "inspection" ? 120
+    : packageName === "standard" ? round2(420 * (points / 2))
+      : round2(points * 210);
+  const money = Number(flight.money) || 0;
+  let error = "";
+  if (packageName !== "inspection" && missing <= 0.001) error = "The aircraft is already in perfect condition.";
+  else if (cost > money) error = "Not enough credits for this repair.";
+  return { condition, missing, points, packageName, selected, descriptions, cost, money, error };
+}
+
+function updateServicePreview() {
+  const repair = calculateService();
+  display("service-condition", Number.isFinite(repair.condition) ? formatDetailed(repair.condition) : "—");
+  display("service-condition-fill", "");
+  const fill = byId("service-condition-fill");
+  if (fill) fill.style.width = Number.isFinite(repair.condition) ? Math.min(100, repair.condition) + "%" : "0%";
+  const status = byId("service-status");
+  if (status) {
+    status.textContent = repair.condition >= 90 ? "Good" : repair.condition >= 60 ? "Fair" : "Poor";
+    status.classList.toggle("is-fair", repair.condition < 90 && repair.condition >= 60);
+    status.classList.toggle("is-poor", repair.condition < 60);
+  }
+  const names = ["Inspection", "Standard", "Full overhaul"];
+  document.querySelectorAll(".service-level-labels [data-level]").forEach(label => {
+    const active = Number(label.dataset.level) === repair.selected;
+    label.classList.toggle("is-selected", active);
+    label.setAttribute("aria-pressed", String(active));
+  });
+  display("service-level-name", names[repair.selected] || "Standard");
+  display("service-level-description", repair.descriptions[repair.selected] || repair.descriptions[1]);
+  display("service-cost", Number.isFinite(repair.cost) ? "$" + formatCurrency(repair.cost) : "—");
+  display("service-projected-condition", Number.isFinite(repair.condition) ? formatDetailed(Math.min(100, repair.condition + repair.points)) + "%" : "—");
+  display("service-next", repair.packageName === "full_overhaul" ? "+80h" : "+40h");
+  display("confirm-service", "Book " + (names[repair.selected] || "Standard") + " Service · $" + formatCurrency(repair.cost));
+  const error = byId("service-error");
+  if (error) {
+    error.textContent = repair.error || "";
+    error.hidden = !repair.error;
+  }
+  const confirm = byId("confirm-service");
+  if (confirm) confirm.disabled = Boolean(repair.error);
+}
+
+function openServiceDialog() {
+  if (!saved?.flight) return;
+  const dialog = byId("service-dialog");
+  if (!dialog) return;
+  const level = byId("service-level");
+  if (level) level.value = "1";
+  display("service-dialog-title", "Service Aircraft");
+  updateServicePreview();
+  if (!dialog.open) dialog.showModal();
+}
+
+async function confirmService() {
+  if (!saved?.flight) return;
+  const repair = calculateService();
+  if (repair.error) {
+    updateServicePreview();
+    return;
+  }
+  const confirm = byId("confirm-service");
+  if (confirm) confirm.disabled = true;
+  try {
+    let next;
+    let cost = repair.cost;
+    if (saved.source === "local") {
+      const flight = {
+        ...saved.flight,
+        aircraft_condition: round2(repair.condition + repair.points),
+        money: round2(repair.money - repair.cost)
+      };
+      next = saveFlight("local", flight);
+    } else {
+      const result = await sendCommand(saved.flight, "service", { package: repair.packageName });
+      next = result.saved;
+      cost = result.result.cost;
+    }
+    saved = next;
+    updatePanel(next.flight);
+    window.MapApp?.setFlight(next.flight);
+    window.MapApp?.closePopup();
+    addEvent("Serviced at " + codeFor(next.flight.location.ident), "−$" + formatDetailed(cost));
+    byId("service-dialog")?.close();
+    if (typeof loadRoutes === "function") loadRoutes();
+  } catch (error) {
+    const errorElement = byId("service-error");
+    if (errorElement) {
+      errorElement.textContent = error.message || "Service transaction failed.";
+      errorElement.hidden = false;
+    }
+  } finally {
+    if (byId("service-dialog")?.open) updateServicePreview();
+  }
+}
+
+async function service() {
+  openServiceDialog();
 }
 
 function showAircraftStats() {
@@ -1187,6 +1306,16 @@ byId("view-jobs").onclick = () => {
 
 byId("refuel").onclick = openFuelTrade;
 byId("service").onclick = service;
+byId("service-level")?.addEventListener("input", updateServicePreview);
+document.querySelectorAll(".service-level-labels [data-level]").forEach(label => {
+  label.addEventListener("click", () => {
+    const level = byId("service-level");
+    if (!level) return;
+    level.value = label.dataset.level;
+    updateServicePreview();
+  });
+});
+byId("confirm-service")?.addEventListener("click", confirmService);
 byId("view-stats").onclick = showAircraftStats;
 byId("open-inventory").onclick = showInventory;
 

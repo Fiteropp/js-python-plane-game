@@ -15,7 +15,7 @@
 </head>
 <body>
   <header id="bar">
-    <button id="back" aria-label="Back to main menu" hidden>â€¹</button>
+    <button id="back" aria-label="Back to main menu" hidden>&#8249;</button>
     <strong id="caption">Plane Survival</strong>
   </header>
 
@@ -25,7 +25,7 @@
         <h1><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5L21 16z"/></svg></span> Plane Survival</h1>
         <button id="play" class="blue">Play</button>
         <div class="rows">
-          <button disabled>
+          <button id="leaderboards" type="button">
             <svg class="row-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="9" width="2.5" height="5" rx=".6"/><rect x="6.75" y="5" width="2.5" height="9" rx=".6"/><rect x="11.5" y="2" width="2.5" height="12" rx=".6"/></svg>
             Leaderboards <span>â€º</span>
           </button>
@@ -36,6 +36,28 @@
         </div>
       </div>
     </section>
+    <section id="leaderboard" hidden aria-label="Leaderboards">
+  <div class="leaderboard-page">
+    <h1>Leaderboards</h1>
+    <p class="leaderboard-subtitle">Top pilots by reputation</p>
+
+    <div class="rows leaderboard-table">
+      <div class="leaderboard-heading" aria-hidden="true">
+        <span>Rank</span>
+        <span>Pilot</span>
+        <span>Reputation</span>
+      </div>
+
+      <ol id="leaderboard-list" class="leaderboard-list" aria-live="polite">
+        <li class="leaderboard-message">Loading leaderboard...</li>
+      </ol>
+    </div>
+
+    <button id="leaderboard-refresh" class="blue leaderboard-refresh" type="button">
+      Refresh
+    </button>
+  </div>
+</section>
     <section id="start" hidden>
       <div class="pilot-strip">
         <span class="eyebrow">PILOT</span>

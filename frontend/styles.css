@@ -1297,3 +1297,105 @@ dialog.overlay::backdrop { background: rgba(19, 25, 35, 0.42); }
     padding-top: 48px;
   }
 }
+
+/* ---------- Leaderboard ---------- */
+
+#leaderboard {
+  width: min(560px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 92px 0 48px;
+}
+
+.leaderboard-page {
+  width: 100%;
+}
+
+.leaderboard-page h1 {
+  font-size: clamp(30px, 4vw, 40px);
+}
+
+.leaderboard-subtitle {
+  margin-top: 8px;
+  margin-bottom: 22px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.leaderboard-table {
+  overflow: hidden;
+}
+
+.leaderboard-heading,
+.leaderboard-row {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) 110px;
+  align-items: center;
+  gap: 12px;
+}
+
+.leaderboard-heading {
+  min-height: 42px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.035em;
+}
+
+.leaderboard-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.leaderboard-row {
+  min-height: 56px;
+  border-top: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.leaderboard-rank {
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.leaderboard-player {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.leaderboard-reputation {
+  color: var(--accent-blue-dark);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.leaderboard-message {
+  padding: 20px 0;
+  border-top: 1px solid var(--border-color);
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.leaderboard-refresh {
+  width: 100%;
+  margin-top: 16px;
+}
+
+@media (max-width: 700px) {
+  #leaderboard {
+    padding-top: 48px;
+  }
+
+  .leaderboard-heading,
+  .leaderboard-row {
+    grid-template-columns: 42px minmax(0, 1fr) 90px;
+    gap: 8px;
+  }
+}

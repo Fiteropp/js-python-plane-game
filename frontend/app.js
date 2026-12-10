@@ -32,7 +32,8 @@ const screenFocus = {
   start: "back",
   claim: "username",
   game: "pause",
-  settings: "language-select"
+  settings: "language-select",
+  leaderboard: "leaderboard-refresh"
 };
 
 const screenLabels = {
@@ -40,7 +41,8 @@ const screenLabels = {
   start: "Start Game",
   claim: "Claim Username",
   game: "Plane Survival",
-  settings: "Settings"
+  settings: "Settings",
+  leaderboard: "Leaderboards"
 };
 
 let saved = null;
@@ -95,7 +97,7 @@ function placeName(flight) {
 // SCREEN MANAGEMENT
 
 function showScreen(name) {
-  for (const id of ["home", "start", "claim", "game", "settings"]) {
+for (const id of ["home", "start", "claim", "game", "settings", "leaderboard"]) {
     const section = byId(id);
     if (section) section.hidden = id !== name;
   }
@@ -104,7 +106,7 @@ function showScreen(name) {
   if (bar) bar.hidden = name === "game";
 
   const back = byId("back");
-  if (back) back.hidden = name !== "start" && name !== "claim";
+  if (back) back.hidden = !["start", "claim", "leaderboard"].includes(name);
 
   display("caption", screenLabels[name] || "Plane Survival");
 
@@ -281,6 +283,81 @@ function changeLanguage(language) {
   saveLanguagePreference(currentLanguage);
   document.documentElement.lang = currentLanguage;
   applyTranslations();
+}
+
+async function loadLeaderboard() {
+  const list = byId("leaderboard-list");
+  if (!list) return;
+
+  list.replaceChildren();
+
+  const loading = document.createElement("li");
+  loading.className = "leaderboard-message";
+  loading.textContent = "Loading leaderboard...";
+  list.append(loading);
+
+  const refresh = byId("leaderboard-refresh");
+  if (refresh) refresh.disabled = true;
+
+  try {
+    const response = await fetch("/api/leaderboard?sort=reputation&limit=10");
+
+    if (!response.ok) {
+      throw new Error("Leaderboard is currently unavailable.");
+    }
+
+    const data = await response.json();
+    const players = Array.isArray(data.entries)
+  ? data.entries
+  : Array.isArray(data.leaderboard)
+    ? data.leaderboard
+    : [];
+
+    list.replaceChildren();
+
+    if (players.length === 0) {
+      const empty = document.createElement("li");
+      empty.className = "leaderboard-message";
+      empty.textContent = "No pilots on the leaderboard yet.";
+      list.append(empty);
+      return;
+    }
+
+    players.slice(0, 10).forEach((player, index) => {
+      const row = document.createElement("li");
+      row.className = "leaderboard-row";
+
+      const rank = document.createElement("span");
+      rank.className = "leaderboard-rank";
+      rank.textContent = "#" + (player.rank || index + 1);
+
+      const pilot = document.createElement("span");
+      pilot.className = "leaderboard-player";
+      pilot.textContent =
+        player.display_name || player.username || "Unknown pilot";
+
+      const reputation = document.createElement("span");
+      reputation.className = "leaderboard-reputation";
+      reputation.textContent = String(player.reputation ?? 0) + " REP";
+
+      row.append(rank, pilot, reputation);
+      list.append(row);
+    });
+  } catch (error) {
+    list.replaceChildren();
+
+    const message = document.createElement("li");
+    message.className = "leaderboard-message";
+    message.textContent = "Could not load leaderboard. Please try again.";
+    list.append(message);
+  } finally {
+    if (refresh) refresh.disabled = false;
+  }
+}
+
+async function openLeaderboard() {
+  showScreen("leaderboard");
+  await loadLeaderboard();
 }
 
 function renderPilot() {
@@ -1498,6 +1575,9 @@ function signOut() {
 }
 
 // EVENT HANDLERS
+
+byId("leaderboards")?.addEventListener("click", openLeaderboard);
+byId("leaderboard-refresh")?.addEventListener("click", loadLeaderboard);
 
 byId("play").onclick = showStart;
 
